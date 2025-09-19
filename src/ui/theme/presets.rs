@@ -39,8 +39,8 @@ pub fn dark_theme() -> Theme {
                 correct: Style::default().fg(colors::GREEN_400),
                 error: Style::default().fg(colors::RED_400).bg(colors::RED_900),
                 cursor: Style::default()
-                    .fg(colors::BLACK)
-                    .bg(colors::YELLOW_400)
+                    .fg(colors::WHITE)
+                    .bg(colors::BLUE_600)
                     .add_modifier(Modifier::BOLD),
                 pending: Style::default().fg(colors::GRAY_500),
             },
@@ -166,8 +166,8 @@ pub fn light_theme() -> Theme {
                 correct: Style::default().fg(colors::GREEN_700),
                 error: Style::default().fg(colors::RED_700).bg(colors::RED_100),
                 cursor: Style::default()
-                    .fg(colors::WHITE)
-                    .bg(colors::BLUE_600)
+                    .fg(colors::BLACK)
+                    .bg(colors::CYAN_400)
                     .add_modifier(Modifier::BOLD),
                 pending: Style::default().fg(colors::GRAY_400),
             },
@@ -253,7 +253,7 @@ pub fn high_contrast_theme() -> Theme {
                     .add_modifier(Modifier::BOLD),
                 cursor: Style::default()
                     .fg(colors::BLACK)
-                    .bg(colors::YELLOW_300)
+                    .bg(colors::WHITE)
                     .add_modifier(Modifier::BOLD),
                 pending: Style::default().fg(colors::GRAY_400).add_modifier(Modifier::BOLD),
             },

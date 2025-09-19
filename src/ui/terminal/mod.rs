@@ -316,21 +316,40 @@ impl ModernTerminalTrainer {
     ) {
         let area = frame.size();
 
-        // Create main layout with proper vertical spacing for centering
+        // Create horizontal padding for entire app
+        let horizontal_chunks = Layout::default()
+            .direction(Direction::Horizontal)
+            .constraints([
+                Constraint::Length(2),      // Left padding
+                Constraint::Min(40),        // Main content area
+                Constraint::Length(2),      // Right padding
+            ])
+            .split(area);
+
+        // Create main layout with proper vertical spacing
+        let main_chunks = Layout::default()
+            .direction(Direction::Vertical)
+            .constraints([
+                Constraint::Length(1),      // Top padding
+                Constraint::Min(15),        // Main content area
+                Constraint::Length(1),      // Bottom padding
+            ])
+            .split(horizontal_chunks[1]);
+
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
                 Constraint::Length(3),      // Title
-                Constraint::Percentage(25), // Top spacer
-                Constraint::Min(8),         // Code area - flexible but minimum height
-                Constraint::Percentage(25), // Bottom spacer
+                Constraint::Length(3),      // Spacer after title - increased for better breathing room
+                Constraint::Min(10),        // Code area - increased minimum height
+                Constraint::Length(3),      // Spacer before progress - increased
                 Constraint::Length(1),      // Progress
                 Constraint::Length(4),      // Stats
                 Constraint::Length(2),      // Help
             ])
-            .split(area);
+            .split(main_chunks[1]);
 
-        // Title with block information
+        // Title with block information and enhanced styling
         let title_text = if let (Some(current), Some(total)) = (current_block, total_blocks) {
             format!("⌨️  CLIKEYRS - Modern Keyboard Trainer - Block {}/{}", current, total)
         } else {
@@ -343,33 +362,54 @@ impl ModernTerminalTrainer {
             .block(
                 Block::default()
                     .borders(Borders::ALL)
-                    .border_style(theme.components.borders.focused),
+                    .border_style(theme.components.borders.focused)
+                    .title(" Training Session ")
             );
         frame.render_widget(title, chunks[0]);
 
         // Code display - centered between spacers (chunks[2])
         Self::render_code_block_static(frame, chunks[2], content, typing_position, errors, theme);
 
-        // Progress bar - now at chunks[4]
+        // Progress bar - now at chunks[4] with enhanced visual design
         let progress = typing_position as f32 / content.chars().count() as f32;
-        let progress_text = format!("Progress: {:.1}%", progress * 100.0);
+        let progress_percent = progress * 100.0;
+
+        // Create a visual progress bar with blocks
+        let bar_width = chunks[4].width.saturating_sub(20) as usize; // Leave space for text
+        let filled_blocks = ((progress * bar_width as f32) as usize).min(bar_width);
+        let empty_blocks = bar_width - filled_blocks;
+
+        let progress_bar = "█".repeat(filled_blocks) + &"░".repeat(empty_blocks);
+        let progress_text = format!("📊 Progress: {:.1}% [{}]", progress_percent, progress_bar);
+
         let progress_widget = Paragraph::new(progress_text)
-            .style(theme.typography.special.info)
+            .style(if progress_percent >= 75.0 {
+                theme.components.stats_panel.good_values
+            } else if progress_percent >= 25.0 {
+                theme.typography.special.info
+            } else {
+                theme.typography.special.warning
+            })
             .alignment(Alignment::Center);
         frame.render_widget(progress_widget, chunks[4]);
 
         // Statistics - now at chunks[5]
         Self::render_statistics_static(frame, chunks[5], stats, theme);
 
-        // Help with block completion info - now at chunks[6]
+        // Help with block completion info - now at chunks[6] with enhanced styling
         let help_text = if current_block.is_some() && total_blocks.is_some() {
-            "ESC: Exit | Backspace: Correct | Complete block to continue to next"
+            "💡 ESC: Exit | Backspace: Correct Mistakes | Complete this block to continue"
         } else {
-            "ESC: Exit | Backspace: Correct | Type the code shown above"
+            "💡 ESC: Exit | Backspace: Correct Mistakes | Focus and accuracy over speed"
         };
         let help_widget = Paragraph::new(help_text)
-            .style(theme.typography.special.subtle)
-            .alignment(Alignment::Center);
+            .style(theme.typography.special.info)
+            .alignment(Alignment::Center)
+            .block(
+                Block::default()
+                    .borders(Borders::TOP)
+                    .border_style(theme.components.borders.default)
+            );
         frame.render_widget(help_widget, chunks[6]);
     }
 
@@ -396,8 +436,8 @@ impl ModernTerminalTrainer {
         let mut lines = Vec::new();
         let mut char_index = 0;
 
-        // Calculate available dimensions
-        let available_width = inner_area.width.saturating_sub(4) as usize; // Leave some margin
+        // Calculate available dimensions with additional padding
+        let available_width = inner_area.width.saturating_sub(8) as usize; // More horizontal margin
         let available_height = inner_area.height as usize;
 
         // Find the maximum line length for horizontal centering
@@ -416,7 +456,7 @@ impl ModernTerminalTrainer {
             let horizontal_padding = if available_width > max_line_length && available_width > line_length {
                 (available_width - max_line_length) / 2
             } else {
-                0
+                2 // Minimum padding
             };
 
             // Add leading padding spaces for centering
@@ -438,6 +478,7 @@ impl ModernTerminalTrainer {
                     theme.typography.code.cursor
                         .add_modifier(ratatui::style::Modifier::BOLD)
                         .add_modifier(ratatui::style::Modifier::REVERSED)
+                        .add_modifier(ratatui::style::Modifier::UNDERLINED)
                 } else {
                     // Not yet typed
                     theme.typography.code.pending
@@ -457,11 +498,13 @@ impl ModernTerminalTrainer {
 
         // Calculate vertical centering - center within the allocated code area
         let content_height = lines.len();
-        let vertical_padding = if available_height > content_height {
-            // Center vertically within the code area
+        let vertical_padding = if available_height > content_height + 6 {
+            // Center vertically within the code area with more generous spacing
             (available_height - content_height) / 2
+        } else if available_height > content_height + 2 {
+            3 // Increased minimum top padding for better appearance
         } else {
-            0 // No padding if content exceeds area
+            1 // Very minimal padding if space is tight
         };
 
         // Add empty lines at the top for vertical centering
@@ -488,26 +531,44 @@ impl ModernTerminalTrainer {
         let inner_area = block.inner(area);
         frame.render_widget(block, area);
 
-        // Create statistics layout
+        // Create statistics layout with more space
         let stats_chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(1),
-                Constraint::Length(1),
+                Constraint::Length(1),      // Top spacing
+                Constraint::Length(1),      // Performance stats
+                Constraint::Length(1),      // Progress stats
+                Constraint::Length(1),      // Bottom spacing
             ])
             .split(inner_area);
 
-        // Line 1: WPM and Accuracy
+        // Line 1: WPM and Accuracy with performance-based styling
+        let accuracy_style = if stats.accuracy >= 95.0 {
+            theme.components.stats_panel.good_values
+        } else if stats.accuracy >= 85.0 {
+            theme.components.stats_panel.values
+        } else {
+            theme.components.stats_panel.poor_values
+        };
+
+        let wpm_style = if stats.wpm >= 40.0 {
+            theme.components.stats_panel.good_values
+        } else if stats.wpm >= 25.0 {
+            theme.components.stats_panel.values
+        } else {
+            theme.components.stats_panel.poor_values
+        };
+
         let line1 = format!(
             "WPM: {:.1} | Net WPM: {:.1} | Accuracy: {:.1}%",
             stats.wpm, stats.net_wpm, stats.accuracy
         );
         let wpm_paragraph = Paragraph::new(line1)
-            .style(theme.components.stats_panel.values)
+            .style(wpm_style)
             .alignment(Alignment::Center);
-        frame.render_widget(wpm_paragraph, stats_chunks[0]);
+        frame.render_widget(wpm_paragraph, stats_chunks[1]);
 
-        // Line 2: Characters and Errors
+        // Line 2: Characters and Errors with better formatting
         let line2 = format!(
             "Characters: {} | Errors: {} | Time: {:.1}s",
             stats.chars_typed,
@@ -517,7 +578,7 @@ impl ModernTerminalTrainer {
         let chars_paragraph = Paragraph::new(line2)
             .style(theme.components.stats_panel.labels)
             .alignment(Alignment::Center);
-        frame.render_widget(chars_paragraph, stats_chunks[1]);
+        frame.render_widget(chars_paragraph, stats_chunks[2]);
 
         // Remove the performance indicator to save space
     }
