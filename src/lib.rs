@@ -14,7 +14,7 @@ pub use config::Config;
 pub use core::{Statistics, Token, TokenType, TrainingResult};
 pub use dictionary::Dictionary;
 pub use parsers::LanguageParser;
-pub use ui::TerminalTrainer;
+pub use ui::ModernTerminalTrainer as TerminalTrainer;
 
 /// Main application error type
 #[derive(Debug)]

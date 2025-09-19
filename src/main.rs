@@ -218,7 +218,13 @@ fn main() {
 
     // Create and run training session
     let mut session = dictionary.create_session(session_config);
-    let mut trainer = TerminalTrainer::new(config.ui);
+    let mut trainer = match TerminalTrainer::new() {
+        Ok(trainer) => trainer,
+        Err(e) => {
+            eprintln!("❌ Failed to initialize trainer: {}", e);
+            process::exit(1);
+        }
+    };
 
     println!("\n🚀 Starting training session...");
     println!("Press Ctrl+C to exit at any time.\n");

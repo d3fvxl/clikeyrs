@@ -1,277 +1,446 @@
-//! Text renderer for colored text output and formatting
+//! Modern renderer for terminal UI components
 //!
-//! Handles text rendering with colors, formatting, and positioning.
-//! Provides a clean interface for displaying different types of content
-//! with appropriate styling.
+//! Provides high-level rendering abstractions and utilities for
+//! consistent visual presentation across all UI components.
 
-use crate::config::UiConfig;
-use crossterm::style::Color;
-use std::io;
+use crate::ui::theme::Theme;
+use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
+    style::{Color, Modifier, Style},
+    text::{Line, Span, Text},
+    widgets::{Block, Borders, Clear, Paragraph, Widget as RatatuiWidget},
+};
 
-use super::manager::TerminalManager;
-
-/// Text renderer for colored and formatted output
-pub struct TextRenderer<'a> {
-    terminal: &'a TerminalManager,
-    config: &'a UiConfig,
+/// Modern renderer for terminal UI components
+#[derive(Debug)]
+pub struct ModernRenderer {
+    /// Whether animations are enabled
+    animations_enabled: bool,
+    /// Current frame time for animations
+    frame_time: std::time::Instant,
+    /// Performance tracking
+    render_stats: RenderStats,
 }
 
-impl<'a> TextRenderer<'a> {
-    /// Create a new text renderer
-    pub fn new(terminal: &'a TerminalManager, config: &'a UiConfig) -> Self {
-        Self { terminal, config }
+/// Rendering statistics for performance monitoring
+#[derive(Debug, Clone, Default)]
+pub struct RenderStats {
+    /// Total frames rendered
+    pub frames_rendered: u64,
+    /// Average frame time
+    pub avg_frame_time: std::time::Duration,
+    /// Last frame time
+    pub last_frame_time: std::time::Duration,
+    /// Total render time
+    pub total_render_time: std::time::Duration,
+}
+
+/// Rendering context for theme-aware rendering
+pub struct RenderContext<'a> {
+    /// Current theme
+    pub theme: &'a Theme,
+    /// Target buffer
+    pub buffer: &'a mut Buffer,
+    /// Rendering area
+    pub area: Rect,
+    /// Frame timestamp
+    pub frame_time: std::time::Instant,
+}
+
+/// Animation state for smooth transitions
+#[derive(Debug, Clone)]
+pub struct AnimationState {
+    /// Animation progress (0.0 to 1.0)
+    pub progress: f32,
+    /// Animation duration
+    pub duration: std::time::Duration,
+    /// Animation start time
+    pub start_time: std::time::Instant,
+    /// Whether animation is complete
+    pub complete: bool,
+}
+
+impl ModernRenderer {
+    /// Create a new modern renderer
+    pub fn new() -> Self {
+        Self {
+            animations_enabled: true,
+            frame_time: std::time::Instant::now(),
+            render_stats: RenderStats::default(),
+        }
     }
 
-    /// Render text with automatic color selection based on content type
-    pub fn render_text(&self, text: &str, style: TextStyle) -> io::Result<()> {
-        let color = self.get_color_for_style(style);
-        self.terminal.print_colored(text, color)
+    /// Enable or disable animations
+    pub fn set_animations_enabled(&mut self, enabled: bool) {
+        self.animations_enabled = enabled;
     }
 
-    /// Render text at specific position
-    pub fn render_text_at(&self, x: u16, y: u16, text: &str, style: TextStyle) -> io::Result<()> {
-        self.terminal.move_cursor(x, y)?;
-        self.render_text(text, style)
-    }
+    /// Update frame time for animations
+    pub fn update_frame_time(&mut self) {
+        let now = std::time::Instant::now();
+        let frame_duration = now - self.frame_time;
 
-    /// Render a character with typing feedback colors
-    pub fn render_typed_char(&self, ch: char, state: CharState) -> io::Result<()> {
-        let color = match state {
-            CharState::Correct => self.get_color_for_style(TextStyle::Correct),
-            CharState::Error => self.get_color_for_style(TextStyle::Error),
-            CharState::Current => self.get_color_for_style(TextStyle::Current),
-            CharState::Upcoming => self.get_color_for_style(TextStyle::Upcoming),
-        };
+        self.render_stats.last_frame_time = frame_duration;
+        self.render_stats.total_render_time += frame_duration;
+        self.render_stats.frames_rendered += 1;
 
-        self.terminal.print_colored(&ch.to_string(), color)
-    }
-
-    /// Render a line of text with mixed character states
-    pub fn render_typed_line(
-        &self,
-        x: u16,
-        y: u16,
-        chars: &[char],
-        states: &[CharState],
-    ) -> io::Result<()> {
-        self.terminal.move_cursor(x, y)?;
-
-        for (i, &ch) in chars.iter().enumerate() {
-            let state = states.get(i).unwrap_or(&CharState::Upcoming);
-            self.render_typed_char(ch, *state)?;
+        // Calculate rolling average
+        if self.render_stats.frames_rendered > 0 {
+            self.render_stats.avg_frame_time =
+                self.render_stats.total_render_time / self.render_stats.frames_rendered as u32;
         }
 
-        Ok(())
+        self.frame_time = now;
     }
 
-    /// Render centered text
+    /// Get current render statistics
+    pub fn stats(&self) -> &RenderStats {
+        &self.render_stats
+    }
+
+    /// Reset render statistics
+    pub fn reset_stats(&mut self) {
+        self.render_stats = RenderStats::default();
+    }
+
+    /// Render a styled block with theme awareness
+    pub fn render_themed_block(
+        &self,
+        ctx: &mut RenderContext,
+        title: Option<&str>,
+        border_style: BorderStyle,
+    ) -> Rect {
+        let border_color = match border_style {
+            BorderStyle::Normal => ctx.theme.components.borders.default,
+            BorderStyle::Focused => ctx.theme.components.borders.focused,
+            BorderStyle::Success => ctx.theme.components.borders.success,
+            BorderStyle::Error => ctx.theme.components.borders.error,
+        };
+
+        let mut block = Block::default()
+            .borders(Borders::ALL)
+            .border_style(border_color);
+
+        if let Some(title_text) = title {
+            block = block.title(title_text);
+        }
+
+        let inner_area = block.inner(ctx.area);
+        RatatuiWidget::render(block, ctx.area, ctx.buffer);
+        inner_area
+    }
+
+    /// Render centered text with theme styling
     pub fn render_centered_text(
         &self,
-        y: u16,
+        ctx: &mut RenderContext,
         text: &str,
-        style: TextStyle,
-        terminal_width: u16,
-    ) -> io::Result<()> {
-        let text_width = text.chars().count() as u16;
-        let x = if text_width < terminal_width {
-            (terminal_width - text_width) / 2
-        } else {
-            0
-        };
+        style_type: TextStyleType,
+    ) {
+        let style = self.get_text_style(ctx.theme, style_type);
+        let paragraph = Paragraph::new(text)
+            .style(style)
+            .alignment(ratatui::layout::Alignment::Center);
 
-        self.render_text_at(x, y, text, style)
+        RatatuiWidget::render(paragraph, ctx.area, ctx.buffer);
     }
 
-    /// Render a box/border around content
-    pub fn render_box(
+    /// Render multi-line text with word wrapping
+    pub fn render_wrapped_text(
         &self,
-        x: u16,
-        y: u16,
-        width: u16,
-        height: u16,
-        style: TextStyle,
-    ) -> io::Result<()> {
-        let color = self.get_color_for_style(style);
+        ctx: &mut RenderContext,
+        text: &str,
+        style_type: TextStyleType,
+    ) {
+        let style = self.get_text_style(ctx.theme, style_type);
+        let paragraph = Paragraph::new(text)
+            .style(style)
+            .wrap(ratatui::widgets::Wrap { trim: true });
 
-        // Top border
-        self.terminal.move_cursor(x, y)?;
-        self.terminal.print_colored(&"─".repeat(width as usize), color)?;
-
-        // Side borders
-        for row in 1..height - 1 {
-            self.terminal.move_cursor(x, y + row)?;
-            self.terminal.print_colored("│", color)?;
-            self.terminal.move_cursor(x + width - 1, y + row)?;
-            self.terminal.print_colored("│", color)?;
-        }
-
-        // Bottom border
-        if height > 1 {
-            self.terminal.move_cursor(x, y + height - 1)?;
-            self.terminal.print_colored(&"─".repeat(width as usize), color)?;
-        }
-
-        Ok(())
+        RatatuiWidget::render(paragraph, ctx.area, ctx.buffer);
     }
 
-    /// Render progress bar
+    /// Render a progress bar with animation support
     pub fn render_progress_bar(
         &self,
-        x: u16,
-        y: u16,
-        width: u16,
-        progress: f32, // 0.0 to 1.0
-        style: TextStyle,
-    ) -> io::Result<()> {
-        self.terminal.move_cursor(x, y)?;
+        ctx: &mut RenderContext,
+        progress: f32,
+        animation: Option<&AnimationState>,
+    ) {
+        let display_progress = if let Some(anim) = animation {
+            if self.animations_enabled && !anim.complete {
+                progress * anim.progress
+            } else {
+                progress
+            }
+        } else {
+            progress
+        };
 
-        let filled_width = ((width as f32) * progress) as u16;
-        let empty_width = width - filled_width;
+        let filled_width = (ctx.area.width as f32 * display_progress.clamp(0.0, 1.0)) as u16;
+        let _empty_width = ctx.area.width.saturating_sub(filled_width);
 
         // Render filled portion
-        if filled_width > 0 {
-            let color = self.get_color_for_style(style);
-            self.terminal.print_colored(&"█".repeat(filled_width as usize), color)?;
+        for x in 0..filled_width {
+            if ctx.area.x + x < ctx.area.x + ctx.area.width {
+                ctx.buffer.get_mut(ctx.area.x + x, ctx.area.y)
+                    .set_symbol("█")
+                    .set_style(ctx.theme.components.progress_bar.filled);
+            }
         }
 
         // Render empty portion
-        if empty_width > 0 {
-            let color = self.get_color_for_style(TextStyle::Subtle);
-            self.terminal.print_colored(&"░".repeat(empty_width as usize), color)?;
+        for x in filled_width..ctx.area.width {
+            if ctx.area.x + x < ctx.area.x + ctx.area.width {
+                ctx.buffer.get_mut(ctx.area.x + x, ctx.area.y)
+                    .set_symbol("░")
+                    .set_style(ctx.theme.components.progress_bar.empty);
+            }
         }
-
-        Ok(())
     }
 
-    /// Get color for a text style based on configuration
-    fn get_color_for_style(&self, style: TextStyle) -> Color {
-        if !self.config.use_colors {
-            return Color::White;
+    /// Render a modal overlay
+    pub fn render_modal_overlay(
+        &self,
+        ctx: &mut RenderContext,
+        content_area: Rect,
+    ) {
+        // Clear the content area
+        RatatuiWidget::render(Clear, content_area, ctx.buffer);
+
+        // Add semi-transparent overlay effect (simplified)
+        for y in content_area.y..content_area.y + content_area.height {
+            for x in content_area.x..content_area.x + content_area.width {
+                let cell = ctx.buffer.get_mut(x, y);
+                cell.set_bg(Color::Black);
+                cell.set_style(cell.style().add_modifier(Modifier::DIM));
+            }
+        }
+    }
+
+    /// Render typing feedback with different character states
+    pub fn render_typing_feedback(
+        &self,
+        ctx: &mut RenderContext,
+        content: &str,
+        cursor_position: usize,
+        errors: &[usize],
+    ) {
+        let chars: Vec<char> = content.chars().collect();
+        let mut lines = Vec::new();
+        let mut current_line = Vec::new();
+
+        for (i, &ch) in chars.iter().enumerate() {
+            let style = if errors.contains(&i) {
+                ctx.theme.typography.code.error
+            } else if i < cursor_position {
+                ctx.theme.typography.code.correct
+            } else if i == cursor_position {
+                ctx.theme.typography.code.cursor
+            } else {
+                ctx.theme.typography.code.pending
+            };
+
+            if ch == '\n' {
+                lines.push(Line::from(current_line.clone()));
+                current_line.clear();
+            } else {
+                current_line.push(Span::styled(ch.to_string(), style));
+            }
         }
 
-        match style {
-            TextStyle::Title => Color::Cyan,
-            TextStyle::Correct => Color::Green,
-            TextStyle::Error => Color::Red,
-            TextStyle::Current => Color::Yellow,
-            TextStyle::Upcoming => Color::DarkGrey,
-            TextStyle::Stats => Color::Cyan,
-            TextStyle::Success => Color::Green,
-            TextStyle::Warning => Color::Yellow,
-            TextStyle::Info => Color::Blue,
-            TextStyle::Subtle => Color::DarkGrey,
-            TextStyle::Normal => Color::White,
+        if !current_line.is_empty() {
+            lines.push(Line::from(current_line));
+        }
+
+        let paragraph = Paragraph::new(Text::from(lines))
+            .alignment(ratatui::layout::Alignment::Left);
+
+        RatatuiWidget::render(paragraph, ctx.area, ctx.buffer);
+    }
+
+    /// Render statistics grid
+    pub fn render_stats_grid(
+        &self,
+        ctx: &mut RenderContext,
+        stats: &[StatItem],
+        columns: usize,
+    ) {
+        if stats.is_empty() || columns == 0 {
+            return;
+        }
+
+        let rows = (stats.len() + columns - 1) / columns;
+        let cell_width = ctx.area.width / columns as u16;
+        let cell_height = if rows > 0 { ctx.area.height / rows as u16 } else { 1 };
+
+        for (i, stat) in stats.iter().enumerate() {
+            let col = i % columns;
+            let row = i / columns;
+
+            if row >= rows {
+                break;
+            }
+
+            let cell_area = Rect {
+                x: ctx.area.x + (col as u16 * cell_width),
+                y: ctx.area.y + (row as u16 * cell_height),
+                width: cell_width,
+                height: cell_height,
+            };
+
+            self.render_stat_item(ctx, cell_area, stat);
+        }
+    }
+
+    /// Render individual stat item
+    fn render_stat_item(
+        &self,
+        ctx: &mut RenderContext,
+        area: Rect,
+        stat: &StatItem,
+    ) {
+        if area.height < 2 {
+            return;
+        }
+
+        // Label
+        let label_area = Rect {
+            x: area.x,
+            y: area.y,
+            width: area.width,
+            height: 1,
+        };
+
+        let label_paragraph = Paragraph::new(stat.label.as_str())
+            .style(ctx.theme.components.stats_panel.labels)
+            .alignment(ratatui::layout::Alignment::Center);
+        RatatuiWidget::render(label_paragraph, label_area, ctx.buffer);
+
+        // Value
+        let value_area = Rect {
+            x: area.x,
+            y: area.y + 1,
+            width: area.width,
+            height: area.height - 1,
+        };
+
+        let value_style = match stat.performance {
+            StatPerformance::Good => ctx.theme.components.stats_panel.good_values,
+            StatPerformance::Poor => ctx.theme.components.stats_panel.poor_values,
+            StatPerformance::Normal => ctx.theme.components.stats_panel.values,
+        };
+
+        let value_paragraph = Paragraph::new(stat.value.as_str())
+            .style(value_style)
+            .alignment(ratatui::layout::Alignment::Center);
+        RatatuiWidget::render(value_paragraph, value_area, ctx.buffer);
+    }
+
+    /// Get text style based on type and theme
+    fn get_text_style(&self, theme: &Theme, style_type: TextStyleType) -> Style {
+        match style_type {
+            TextStyleType::Title => theme.typography.headings.title,
+            TextStyleType::Normal => theme.typography.default,
+            TextStyleType::Success => theme.typography.special.success,
+            TextStyleType::Error => theme.typography.special.error,
+            TextStyleType::Warning => theme.typography.special.warning,
+            TextStyleType::Info => theme.typography.special.info,
+            TextStyleType::Subtle => theme.typography.special.subtle,
+            TextStyleType::Highlight => theme.typography.special.highlight,
         }
     }
 }
 
-/// Text styling options
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum TextStyle {
-    /// Title/header text
-    Title,
-    /// Correctly typed characters
-    Correct,
-    /// Incorrectly typed characters
-    Error,
-    /// Current typing position
-    Current,
-    /// Characters not yet typed
-    Upcoming,
-    /// Statistics and metrics
-    Stats,
-    /// Success messages
-    Success,
-    /// Warning messages
-    Warning,
-    /// Information messages
-    Info,
-    /// Subtle/secondary text
-    Subtle,
-    /// Normal text
-    Normal,
-}
-
-/// State of a character during typing
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum CharState {
-    /// Character was typed correctly
-    Correct,
-    /// Character was typed incorrectly
-    Error,
-    /// Current character to type
-    Current,
-    /// Character not yet reached
-    Upcoming,
-}
-
-/// Helper for building formatted text output
-pub struct TextBuilder {
-    segments: Vec<(String, TextStyle)>,
-}
-
-impl TextBuilder {
-    /// Create a new text builder
-    pub fn new() -> Self {
-        Self {
-            segments: Vec::new(),
-        }
-    }
-
-    /// Add text with a specific style
-    pub fn add(mut self, text: &str, style: TextStyle) -> Self {
-        self.segments.push((text.to_string(), style));
-        self
-    }
-
-    /// Add normal text
-    pub fn text(self, text: &str) -> Self {
-        self.add(text, TextStyle::Normal)
-    }
-
-    /// Add title text
-    pub fn title(self, text: &str) -> Self {
-        self.add(text, TextStyle::Title)
-    }
-
-    /// Add stats text
-    pub fn stats(self, text: &str) -> Self {
-        self.add(text, TextStyle::Stats)
-    }
-
-    /// Add success text
-    pub fn success(self, text: &str) -> Self {
-        self.add(text, TextStyle::Success)
-    }
-
-    /// Add error text
-    pub fn error(self, text: &str) -> Self {
-        self.add(text, TextStyle::Error)
-    }
-
-    /// Render all segments at current cursor position
-    pub fn render(self, renderer: &TextRenderer) -> io::Result<()> {
-        for (text, style) in self.segments {
-            renderer.render_text(&text, style)?;
-        }
-        Ok(())
-    }
-
-    /// Render all segments at specific position
-    pub fn render_at(self, renderer: &TextRenderer, x: u16, y: u16) -> io::Result<()> {
-        renderer.terminal.move_cursor(x, y)?;
-        self.render(renderer)
-    }
-
-    /// Get total text length (for centering calculations)
-    pub fn total_length(&self) -> usize {
-        self.segments.iter().map(|(text, _)| text.len()).sum()
-    }
-}
-
-impl Default for TextBuilder {
+impl Default for ModernRenderer {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Border styling options
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BorderStyle {
+    Normal,
+    Focused,
+    Success,
+    Error,
+}
+
+/// Text styling types
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TextStyleType {
+    Title,
+    Normal,
+    Success,
+    Error,
+    Warning,
+    Info,
+    Subtle,
+    Highlight,
+}
+
+/// Statistics item for grid rendering
+#[derive(Debug, Clone)]
+pub struct StatItem {
+    pub label: String,
+    pub value: String,
+    pub performance: StatPerformance,
+}
+
+/// Performance indicator for statistics
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum StatPerformance {
+    Good,
+    Normal,
+    Poor,
+}
+
+impl StatItem {
+    /// Create a new stat item
+    pub fn new(label: impl Into<String>, value: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            value: value.into(),
+            performance: StatPerformance::Normal,
+        }
+    }
+
+    /// Set performance level
+    pub fn with_performance(mut self, performance: StatPerformance) -> Self {
+        self.performance = performance;
+        self
+    }
+}
+
+impl AnimationState {
+    /// Create a new animation state
+    pub fn new(duration: std::time::Duration) -> Self {
+        Self {
+            progress: 0.0,
+            duration,
+            start_time: std::time::Instant::now(),
+            complete: false,
+        }
+    }
+
+    /// Update animation progress
+    pub fn update(&mut self) {
+        let elapsed = self.start_time.elapsed();
+        if elapsed >= self.duration {
+            self.progress = 1.0;
+            self.complete = true;
+        } else {
+            self.progress = elapsed.as_secs_f32() / self.duration.as_secs_f32();
+        }
+    }
+
+    /// Reset animation
+    pub fn reset(&mut self) {
+        self.progress = 0.0;
+        self.start_time = std::time::Instant::now();
+        self.complete = false;
     }
 }
 
@@ -280,19 +449,62 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_text_builder() {
-        let builder = TextBuilder::new()
-            .title("Hello")
-            .text(" ")
-            .success("World");
-
-        assert_eq!(builder.total_length(), 11);
-        assert_eq!(builder.segments.len(), 3);
+    fn test_renderer_creation() {
+        let renderer = ModernRenderer::new();
+        assert!(renderer.animations_enabled);
+        assert_eq!(renderer.render_stats.frames_rendered, 0);
     }
 
     #[test]
-    fn test_char_states() {
-        assert_eq!(CharState::Correct, CharState::Correct);
-        assert_ne!(CharState::Error, CharState::Correct);
+    fn test_animation_state() {
+        let mut anim = AnimationState::new(std::time::Duration::from_millis(100));
+        assert_eq!(anim.progress, 0.0);
+        assert!(!anim.complete);
+
+        // Simulate time passing
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        anim.update();
+        assert!(anim.progress > 0.0);
+        assert!(anim.progress < 1.0);
+        assert!(!anim.complete);
+
+        // Complete animation
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        anim.update();
+        assert_eq!(anim.progress, 1.0);
+        assert!(anim.complete);
+    }
+
+    #[test]
+    fn test_stat_item_creation() {
+        let item = StatItem::new("WPM", "45")
+            .with_performance(StatPerformance::Good);
+
+        assert_eq!(item.label, "WPM");
+        assert_eq!(item.value, "45");
+        assert_eq!(item.performance, StatPerformance::Good);
+    }
+
+    #[test]
+    fn test_render_stats_tracking() {
+        let mut renderer = ModernRenderer::new();
+
+        // Simulate frame updates
+        renderer.update_frame_time();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        renderer.update_frame_time();
+
+        let stats = renderer.stats();
+        assert_eq!(stats.frames_rendered, 2);
+        assert!(stats.last_frame_time > std::time::Duration::ZERO);
+    }
+
+    #[test]
+    fn test_animations_toggle() {
+        let mut renderer = ModernRenderer::new();
+        assert!(renderer.animations_enabled);
+
+        renderer.set_animations_enabled(false);
+        assert!(!renderer.animations_enabled);
     }
 }
