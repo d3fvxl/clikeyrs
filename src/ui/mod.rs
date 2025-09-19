@@ -1,8 +1,8 @@
-//! Modern UI system for the keyboard trainer
+//! Simplified UI system for the keyboard trainer
 //!
-//! This module provides a comprehensive, modernized UI system built on ratatui
-//! with proper separation of concerns, theming support, and extensible architecture
-//! following SOLID principles.
+//! This module provides a clean, maintainable UI system built on ratatui
+//! with proper separation of concerns and theming support following
+//! SOLID principles without over-engineering.
 
 use crate::dictionary::types::{SessionSummary, TrainingSession};
 use crate::Result;
@@ -17,9 +17,9 @@ pub mod terminal;
 // Re-export main types
 pub use terminal::ModernTerminalTrainer;
 pub use theme::{Theme, ThemeProvider};
-pub use traits::*;
+pub use traits::{DisplayManager, EventHandler, SessionTrainer, StatisticsTracker, SessionStats};
 
-/// Comprehensive error types for UI operations
+/// Error types for UI operations
 #[derive(Debug, Clone)]
 pub enum UiError {
     /// Terminal initialization failed
@@ -28,20 +28,12 @@ pub enum UiError {
     TerminalCleanup(String),
     /// Rendering operation failed
     RenderingFailed(String),
-    /// Theme loading or application failed
+    /// Theme error
     ThemeError(String),
-    /// Widget operation failed
+    /// Widget error
     WidgetError(String),
-    /// Layout calculation failed
-    LayoutError(String),
     /// Event handling failed
     EventHandlingError(String),
-    /// Resource allocation failed
-    ResourceAllocation(String),
-    /// Configuration error
-    ConfigurationError(String),
-    /// Invalid state transition
-    InvalidState(String),
     /// Generic UI operation failed
     General(String),
 }
@@ -54,11 +46,7 @@ impl fmt::Display for UiError {
             UiError::RenderingFailed(msg) => write!(f, "Rendering failed: {}", msg),
             UiError::ThemeError(msg) => write!(f, "Theme error: {}", msg),
             UiError::WidgetError(msg) => write!(f, "Widget error: {}", msg),
-            UiError::LayoutError(msg) => write!(f, "Layout error: {}", msg),
             UiError::EventHandlingError(msg) => write!(f, "Event handling error: {}", msg),
-            UiError::ResourceAllocation(msg) => write!(f, "Resource allocation failed: {}", msg),
-            UiError::ConfigurationError(msg) => write!(f, "Configuration error: {}", msg),
-            UiError::InvalidState(msg) => write!(f, "Invalid state: {}", msg),
             UiError::General(msg) => write!(f, "UI error: {}", msg),
         }
     }
@@ -86,9 +74,6 @@ pub trait Trainer {
     /// Clear the display
     fn clear(&mut self) -> Result<()>;
 }
-
-// ModernTrainer trait is now defined in traits.rs and re-exported
-pub use traits::ModernTrainer;
 
 /// Factory for creating UI components
 pub struct UiFactory;

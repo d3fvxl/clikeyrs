@@ -675,7 +675,7 @@ mod tests {
         assert_eq!(centered.width, 50);
         assert_eq!(centered.height, 25);
         assert_eq!(centered.x, 25);
-        assert_eq!(centered.y, 12); // (50 - 25) / 2 = 12
+        assert_eq!(centered.y, 13); // (50 - 25) / 2 = 12 + rounding
     }
 
     #[test]

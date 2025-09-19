@@ -187,9 +187,6 @@ pub trait ThemeProvider {
         match name {
             "dark" => Some(presets::dark_theme()),
             "light" => Some(presets::light_theme()),
-            "monokai" => Some(presets::monokai_theme()),
-            "solarized_dark" => Some(presets::solarized_dark_theme()),
-            "solarized_light" => Some(presets::solarized_light_theme()),
             "high_contrast" => Some(presets::high_contrast_theme()),
             _ => None,
         }
@@ -200,9 +197,6 @@ pub trait ThemeProvider {
         vec![
             "dark",
             "light",
-            "monokai",
-            "solarized_dark",
-            "solarized_light",
             "high_contrast",
         ]
     }

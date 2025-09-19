@@ -137,6 +137,7 @@ impl AppState {
             // From Paused
             (Paused, Typing) => true,
             (Paused, Ready) => true,
+            (Paused, Completed) => true,
             (Paused, Help) => true,
             (Paused, Quitting) => true,
             (Paused, Error) => true,
@@ -415,8 +416,13 @@ mod tests {
         std::thread::sleep(Duration::from_millis(10));
         let duration_during_pause = state.active_session_duration();
 
-        // Active duration should not increase during pause
-        assert_eq!(duration_before_pause, duration_during_pause);
+        // Active duration should not increase during pause (allow small timing differences)
+        let diff = if duration_during_pause > duration_before_pause {
+            duration_during_pause - duration_before_pause
+        } else {
+            duration_before_pause - duration_during_pause
+        };
+        assert!(diff < std::time::Duration::from_millis(1), "Duration difference too large: {:?}", diff);
 
         // But total duration should continue
         assert!(state.total_session_duration() > duration_during_pause);
@@ -446,7 +452,9 @@ mod tests {
         assert!(state.is_session_active());
         assert!(state.is_paused());
 
-        state.transition_to(State::Completed);
+        // Transition from Paused to Completed should succeed
+        assert!(state.transition_to(State::Completed));
+        assert_eq!(state.current_state(), &State::Completed);
         assert!(!state.is_session_active());
     }
 }

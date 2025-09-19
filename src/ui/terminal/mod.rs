@@ -4,7 +4,7 @@
 //! patterns, ratatui for rendering, and a comprehensive widget system.
 
 use crate::dictionary::types::{SessionSummary, TrainingSession};
-use crate::ui::theme::{Theme, ThemeProvider};
+use crate::ui::theme::Theme;
 use crate::ui::traits::*;
 use crate::ui::widgets::centered_rect;
 use crate::Result;
@@ -15,8 +15,8 @@ use crossterm::{
 };
 use ratatui::{
     backend::CrosstermBackend,
-    layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
-    style::{Color, Modifier, Style},
+    layout::{Alignment, Constraint, Direction, Layout, Rect},
+    style::Style,
     text::{Line, Span, Text},
     widgets::{Block, Borders, Clear, Paragraph},
     Terminal,
@@ -27,20 +27,16 @@ use std::time::{Duration, Instant};
 pub mod app;
 pub mod events;
 pub mod layout;
-pub mod renderer;
 
 pub use app::AppState;
 pub use events::EventHandler;
 pub use layout::LayoutManager;
-pub use renderer::ModernRenderer;
 
 /// Block completion result
 #[derive(Debug)]
 enum BlockResult {
     Completed {
         stats: crate::core::Statistics,
-        chars_typed: usize,
-        errors: usize,
     },
     UserExit,
 }
@@ -49,14 +45,8 @@ enum BlockResult {
 pub struct ModernTerminalTrainer {
     /// Terminal instance
     terminal: Option<Terminal<CrosstermBackend<Stdout>>>,
-    /// Application state
-    app_state: AppState,
-    /// Event handler
-    event_handler: EventHandler,
     /// Theme manager
     theme: Theme,
-    /// Layout manager
-    layout_manager: LayoutManager,
     /// Statistics tracker
     stats: LiveStatistics,
     /// Whether the trainer is initialized
@@ -99,10 +89,7 @@ impl ModernTerminalTrainer {
     pub fn new() -> Result<Self> {
         Ok(Self {
             terminal: None,
-            app_state: AppState::new(),
-            event_handler: EventHandler::new(),
             theme: Theme::default(),
-            layout_manager: LayoutManager::new(),
             stats: LiveStatistics::default(),
             initialized: false,
         })
@@ -259,8 +246,6 @@ impl ModernTerminalTrainer {
 
                 return Ok(BlockResult::Completed {
                     stats: final_stats,
-                    chars_typed: typing_position,
-                    errors: errors.len(),
                 });
             }
 
@@ -406,7 +391,7 @@ impl ModernTerminalTrainer {
         frame.render_widget(block, area);
 
         // Create styled text with proper centering
-        let chars: Vec<char> = content.chars().collect();
+        // Create main layout with proper vertical spacing for centering
         let content_lines: Vec<&str> = content.lines().collect();
         let mut lines = Vec::new();
         let mut char_index = 0;
@@ -414,10 +399,6 @@ impl ModernTerminalTrainer {
         // Calculate available dimensions
         let available_width = inner_area.width.saturating_sub(4) as usize; // Leave some margin
         let available_height = inner_area.height as usize;
-
-        // For better centering, consider content size
-        let content_lines_count = content_lines.len();
-        let max_content_height = 8; // Reasonable max height for code blocks
 
         // Find the maximum line length for horizontal centering
         let max_line_length = content_lines.iter()
