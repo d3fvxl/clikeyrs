@@ -3,6 +3,51 @@
 //! This module defines a comprehensive set of traits that provide clean
 //! abstractions for UI components, enabling better testability, modularity,
 //! and extensibility while adhering to SOLID design principles.
+//!
+//! ## Architecture Overview
+//!
+//! The trait system is organized into several layers:
+//!
+//! ### Core Traits (Single Responsibility)
+//! - [`SessionTrainer`]: Manages training session lifecycle
+//! - [`DisplayManager`]: Handles all display-related operations
+//! - [`EventHandler`]: Processes input events and user interactions
+//!
+//! ### Management Traits (Open/Closed Principle)
+//! - [`ThemeManager`]: Extensible theme system
+//! - [`ConfigurationProvider`]: Configuration management
+//! - [`StatisticsTracker`]: Performance metrics tracking
+//!
+//! ### Rendering System (Interface Segregation)
+//! - [`LayoutManager`]: Screen layout calculations
+//! - [`Renderer`]: Content rendering operations
+//! - [`Animator`]: Animation and transitions
+//!
+//! ### Extension System (Dependency Inversion)
+//! - [`Plugin`]: Extensible functionality
+//! - [`ComponentFactory`]: Abstract component creation
+//! - [`CompleteTrainer`]: High-level trainer interface
+//!
+//! ## Usage Patterns
+//!
+//! ```rust
+//! // Basic trainer usage
+//! let mut trainer = ModernTerminalTrainer::new()?;
+//! trainer.set_theme(Theme::dark())?;
+//! let summary = trainer.run_session(&mut session)?;
+//!
+//! // Component composition
+//! let factory = UiFactory::new();
+//! let display = factory.create_display_manager()?;
+//! let events = factory.create_event_handler()?;
+//! ```
+//!
+//! ## Error Handling
+//!
+//! All traits use consistent error handling patterns:
+//! - Operations that can fail return `Result<T, UiError>`
+//! - Critical operations have fallback mechanisms
+//! - Resource cleanup is handled automatically
 
 use crate::dictionary::types::{SessionSummary, TrainingSession};
 use crate::ui::theme::Theme;
@@ -14,49 +59,156 @@ use std::time::Duration;
 /// Core trainer trait (Single Responsibility Principle)
 ///
 /// Defines the essential interface for training session management.
-/// This trait focuses solely on session orchestration.
+/// This trait focuses solely on session orchestration and lifecycle management.
+///
+/// ## Responsibilities
+/// - Session initialization and cleanup
+/// - Progress tracking and state management
+/// - Session completion and summary generation
+///
+/// ## Implementation Notes
+/// - Implementations should handle all session states gracefully
+/// - Error recovery should preserve session data when possible
+/// - Resource cleanup must occur even on failure paths
 pub trait SessionTrainer {
     /// Run a complete training session
+    ///
+    /// This method manages the entire lifecycle of a training session:
+    /// 1. Initializes the session state
+    /// 2. Handles user input and updates
+    /// 3. Tracks progress and statistics
+    /// 4. Manages completion or cancellation
+    /// 5. Generates and returns session summary
+    ///
+    /// # Arguments
+    /// * `session` - Mutable reference to the training session
+    ///
+    /// # Returns
+    /// * `Ok(SessionSummary)` - Complete session results on success
+    /// * `Err(...)` - Error details if session fails
+    ///
+    /// # Example
+    /// ```rust
+    /// let mut session = TrainingSession::new(content);
+    /// let summary = trainer.run_session(&mut session)?;
+    /// println!("WPM: {}, Accuracy: {}%", summary.wpm, summary.accuracy);
+    /// ```
     fn run_session(&mut self, session: &mut TrainingSession) -> Result<SessionSummary>;
 }
 
 /// Display management trait (Single Responsibility Principle)
 ///
 /// Handles all display-related operations independently from session logic.
+/// This trait provides a clean abstraction over terminal/screen operations.
+///
+/// ## Responsibilities
+/// - Screen clearing and initialization
+/// - Message display with appropriate styling
+/// - Display state management
+/// - Dimension queries and validation
+///
+/// ## Thread Safety
+/// Implementations should be thread-safe for concurrent access to display operations.
+///
+/// ## Error Handling
+/// All operations return Results to handle terminal/display failures gracefully.
 pub trait DisplayManager {
-    /// Clear the display
+    /// Clear the display completely
+    ///
+    /// Removes all content from the display and resets cursor position.
+    /// Should be idempotent - multiple calls have the same effect as one.
     fn clear(&mut self) -> Result<()>;
 
-    /// Show informational message
+    /// Show informational message with neutral styling
+    ///
+    /// # Arguments
+    /// * `message` - Text to display to the user
     fn show_message(&mut self, message: &str) -> Result<()>;
 
-    /// Show error message with appropriate styling
+    /// Show error message with error styling (typically red)
+    ///
+    /// # Arguments
+    /// * `error` - Error message to display with appropriate visual emphasis
     fn show_error(&mut self, error: &str) -> Result<()>;
 
-    /// Show success message
+    /// Show success message with success styling (typically green)
+    ///
+    /// # Arguments
+    /// * `message` - Success message to display with positive visual emphasis
     fn show_success(&mut self, message: &str) -> Result<()>;
 
-    /// Show warning message
+    /// Show warning message with warning styling (typically yellow)
+    ///
+    /// # Arguments
+    /// * `message` - Warning message to display with cautionary visual emphasis
     fn show_warning(&mut self, message: &str) -> Result<()>;
 
-    /// Get current display dimensions
+    /// Get current display dimensions in characters
+    ///
+    /// # Returns
+    /// * `Ok((width, height))` - Display dimensions in character cells
+    /// * `Err(...)` - If dimensions cannot be determined
     fn dimensions(&self) -> Result<(u16, u16)>;
 
     /// Check if display is ready for interaction
+    ///
+    /// # Returns
+    /// * `true` - Display is initialized and ready
+    /// * `false` - Display requires initialization or is in error state
     fn is_ready(&self) -> bool;
 }
 
 /// Event handling trait (Single Responsibility Principle)
 ///
 /// Dedicated to processing input events and user interactions.
+/// Provides both blocking and non-blocking event processing methods.
+///
+/// ## Event Processing Patterns
+/// - **Polling**: Check for events with timeout (non-blocking)
+/// - **Blocking**: Wait for specific events (blocking)
+/// - **Async**: Check for pending events without consuming them
+///
+/// ## Performance Considerations
+/// - Implementations should use efficient polling mechanisms
+/// - Timeouts prevent infinite blocking in edge cases
+/// - Event queuing should handle rapid input gracefully
 pub trait EventHandler {
-    /// Poll for the next event with timeout
+    /// Poll for the next event with timeout (non-blocking)
+    ///
+    /// This method checks for available input events and returns immediately
+    /// if no events are available within the timeout period.
+    ///
+    /// # Arguments
+    /// * `timeout` - Maximum time to wait for an event
+    ///
+    /// # Returns
+    /// * `Ok(Some(event))` - Event was received within timeout
+    /// * `Ok(None)` - No event received within timeout
+    /// * `Err(...)` - Error occurred during event polling
     fn poll_event(&mut self, timeout: Duration) -> Result<Option<Event>>;
 
     /// Wait for any key press (blocking)
+    ///
+    /// This method blocks until a key is pressed. Use with caution in
+    /// interactive applications as it can freeze the UI.
+    ///
+    /// # Returns
+    /// * `Ok(event)` - Key press event received
+    /// * `Err(...)` - Error occurred while waiting
+    ///
+    /// # Timeout Behavior
+    /// Implementations should include reasonable timeouts to prevent infinite blocking.
     fn wait_for_key(&mut self) -> Result<Event>;
 
-    /// Check if there are pending events
+    /// Check if there are pending events without consuming them
+    ///
+    /// This method allows checking for available events without removing
+    /// them from the event queue.
+    ///
+    /// # Returns
+    /// * `Ok(true)` - Events are pending
+    /// * `Ok(false)` - No events pending
+    /// * `Err(...)` - Error checking event status
     fn has_events(&self) -> Result<bool>;
 }
 
@@ -288,28 +440,72 @@ pub struct SessionStats {
 }
 
 impl SessionStats {
-    /// Calculate words per minute
+    /// Calculate words per minute using industry standard formula
+    ///
+    /// Uses the standard calculation of dividing character count by 5 (average word length)
+    /// then dividing by minutes elapsed. Handles edge cases gracefully.
+    ///
+    /// ## Formula
+    /// - **Gross WPM**: `(total_chars / 5) / minutes`
+    /// - **Net WPM**: `(correct_chars / 5) / minutes`
+    ///
+    /// ## Edge Cases
+    /// - Zero duration: Returns 0.0 to avoid division by zero
+    /// - Very short durations: May produce inflated results
     pub fn calculate_wpm(&mut self) {
         let minutes = self.duration.as_secs_f64() / 60.0;
         if minutes > 0.0 {
+            // Standard WPM calculation: chars / 5 / minutes
             self.wpm = (self.total_chars as f64 / 5.0) / minutes;
             self.net_wpm = (self.correct_chars as f64 / 5.0) / minutes;
+
+            // Clamp to reasonable maximums to handle very short durations
+            self.wpm = self.wpm.min(1000.0);
+            self.net_wpm = self.net_wpm.min(1000.0);
+        } else {
+            self.wpm = 0.0;
+            self.net_wpm = 0.0;
         }
     }
 
-    /// Calculate accuracy percentage
+    /// Calculate accuracy percentage with bounds checking
+    ///
+    /// Calculates the percentage of correctly typed characters.
+    /// Always returns a value between 0.0 and 100.0.
+    ///
+    /// ## Formula
+    /// `(correct_chars / total_chars) * 100`
+    ///
+    /// ## Edge Cases
+    /// - No characters typed: Returns 100.0 (perfect accuracy)
+    /// - More errors than total: Clamps to 0.0
     pub fn calculate_accuracy(&mut self) {
         if self.total_chars > 0 {
-            self.accuracy = (self.correct_chars as f64 / self.total_chars as f64) * 100.0;
+            let accuracy = (self.correct_chars as f64 / self.total_chars as f64) * 100.0;
+            // Clamp between 0.0 and 100.0
+            self.accuracy = accuracy.clamp(0.0, 100.0);
         } else {
+            // Perfect accuracy if no characters typed yet
             self.accuracy = 100.0;
         }
     }
 
-    /// Update all calculated fields
+    /// Update all calculated fields atomically
+    ///
+    /// Recalculates all derived statistics from the raw data.
+    /// Should be called after updating any raw statistics.
+    ///
+    /// ## Thread Safety
+    /// This method should be called from the same thread that updates
+    /// the raw statistics to avoid inconsistent state.
     pub fn update_calculations(&mut self) {
         self.calculate_wpm();
         self.calculate_accuracy();
+
+        // Ensure consistency invariants
+        debug_assert!(self.correct_chars <= self.total_chars);
+        debug_assert!(self.accuracy >= 0.0 && self.accuracy <= 100.0);
+        debug_assert!(self.net_wpm <= self.wpm);
     }
 }
 

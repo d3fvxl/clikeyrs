@@ -75,7 +75,9 @@ impl LayoutManager {
         let layout = self.create_layout(area, layout_style);
         self.current_layout = Some(layout);
 
-        Ok(self.current_layout.as_ref().unwrap())
+        // Safe access - we just set it above
+        Ok(self.current_layout.as_ref()
+            .ok_or(LayoutError::InvalidConfiguration)?)
     }
 
     /// Get the current layout
@@ -116,6 +118,25 @@ impl LayoutManager {
             ])
             .split(area);
 
+        // Bounds check for chunks
+        if chunks.len() < 5 {
+            // Emergency fallback - use the available area
+            let fallback_content = Rect {
+                x: area.x,
+                y: area.y + 1,
+                width: area.width,
+                height: area.height.saturating_sub(2),
+            };
+            return AppLayout {
+                header: Rect { x: area.x, y: area.y, width: area.width, height: 1 },
+                content: fallback_content,
+                progress: Rect { x: area.x, y: area.y + area.height - 1, width: area.width, height: 0 },
+                stats: Rect { x: area.x, y: area.y + area.height - 1, width: area.width, height: 0 },
+                footer: Rect { x: area.x, y: area.y + area.height - 1, width: area.width, height: 1 },
+                total: area,
+            };
+        }
+
         AppLayout {
             header: chunks[0],
             content: chunks[1],
@@ -139,6 +160,13 @@ impl LayoutManager {
             ])
             .split(area);
 
+        // Ensure we have enough chunks
+        let chunks_len = chunks.len();
+        if chunks_len < 5 {
+            // Fallback to minimal layout
+            return self.create_compact_layout(area);
+        }
+
         AppLayout {
             header: chunks[0],
             content: chunks[1],
@@ -160,6 +188,11 @@ impl LayoutManager {
             ])
             .split(area);
 
+        // Bounds check for main chunks
+        if main_chunks.len() < 3 {
+            return self.create_standard_layout(area);
+        }
+
         // Split main content area
         let content_chunks = Layout::default()
             .direction(Direction::Horizontal)
@@ -169,6 +202,11 @@ impl LayoutManager {
             ])
             .split(main_chunks[1]);
 
+        // Bounds check for content chunks
+        if content_chunks.len() < 2 {
+            return self.create_standard_layout(area);
+        }
+
         // Split code area for progress
         let code_chunks = Layout::default()
             .direction(Direction::Vertical)
@@ -177,6 +215,11 @@ impl LayoutManager {
                 Constraint::Length(1),      // Progress
             ])
             .split(content_chunks[0]);
+
+        // Bounds check for code chunks
+        if code_chunks.len() < 2 {
+            return self.create_standard_layout(area);
+        }
 
         AppLayout {
             header: main_chunks[0],

@@ -103,12 +103,17 @@ impl CodeDisplayWidget {
     fn update_scroll(&mut self) {
         if let Some(max_lines) = self.max_lines {
             let cursor_line = self.get_cursor_line();
+            let total_lines = self.content.lines().count();
             let visible_start = self.scroll_offset;
             let visible_end = self.scroll_offset + max_lines;
 
             // Scroll down if cursor is below visible area
             if cursor_line >= visible_end {
-                self.scroll_offset = cursor_line.saturating_sub(max_lines) + 1;
+                self.scroll_offset = cursor_line.saturating_sub(max_lines.saturating_sub(1));
+                // Ensure we don't scroll past the end
+                if self.scroll_offset + max_lines > total_lines {
+                    self.scroll_offset = total_lines.saturating_sub(max_lines);
+                }
             }
             // Scroll up if cursor is above visible area
             else if cursor_line < visible_start {
@@ -141,10 +146,10 @@ impl CodeDisplayWidget {
         };
 
         // Skip characters in lines before scroll offset
-        for _ in 0..self.scroll_offset {
-            if let Some(line) = lines.get(char_index) {
-                char_index += line.len() + 1; // +1 for newline
-            }
+        let mut line_counter = 0;
+        while line_counter < self.scroll_offset && line_counter < lines.len() {
+            char_index += lines[line_counter].len() + 1; // +1 for newline
+            line_counter += 1;
         }
 
         for (line_idx, line) in visible_lines.iter().enumerate() {
@@ -169,7 +174,14 @@ impl CodeDisplayWidget {
             }
 
             text_lines.push(Line::from(spans));
-            char_index += line.len() + 1; // +1 for newline
+            if char_index < chars.len() {
+                char_index += line.len() + 1; // +1 for newline
+            }
+        }
+
+        // Ensure we don't exceed bounds
+        if text_lines.is_empty() {
+            text_lines.push(Line::from(vec![Span::styled(" ", theme.typography.code.pending)]));
         }
 
         Text::from(text_lines)
@@ -177,6 +189,11 @@ impl CodeDisplayWidget {
 
     /// Get the appropriate style for a character based on typing state
     fn get_char_style(&self, char_index: usize, ch: char, theme: &Theme) -> Style {
+        // Bounds check
+        if char_index >= self.content.chars().count() {
+            return theme.typography.code.pending;
+        }
+
         // Current cursor position
         if char_index == self.cursor_position {
             return theme.typography.code.cursor;
@@ -246,9 +263,13 @@ impl CodeDisplayWidget {
 
     /// Get error count in typed portion
     pub fn error_count(&self) -> usize {
+        if self.cursor_position == 0 {
+            return 0;
+        }
+
         self.errors
             .keys()
-            .filter(|&&pos| pos < self.cursor_position)
+            .filter(|&&pos| pos < self.cursor_position && pos < self.content.chars().count())
             .count()
     }
 }

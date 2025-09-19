@@ -16,6 +16,17 @@ use ratatui::{
     },
 };
 
+// Constants for layout calculations
+const TITLE_BAR_HEIGHT: u16 = 3;
+const STATUS_BAR_HEIGHT: u16 = 3;
+const MIN_CONTENT_WIDTH: u16 = 20;
+const MIN_CONTENT_HEIGHT: u16 = 5;
+const LINE_NUMBER_WIDTH: u16 = 4;
+const DEFAULT_BORDER_WIDTH: u16 = 2;
+const MODAL_DEFAULT_WIDTH_PERCENT: u16 = 60;
+const MODAL_DEFAULT_HEIGHT_PERCENT: u16 = 40;
+const CENTERED_LAYOUT_PERCENTAGE_SPLIT: u16 = 50;
+
 pub mod code_display;
 pub mod progress_indicator;
 pub mod stats_panel;
@@ -33,7 +44,7 @@ pub trait Widget {
 
     /// Get the minimum size required for this widget
     fn min_size(&self) -> (u16, u16) {
-        (1, 1)
+        (MIN_CONTENT_WIDTH, MIN_CONTENT_HEIGHT)
     }
 
     /// Get the preferred size for this widget
@@ -188,10 +199,10 @@ impl Widget for TitleBarWidget {
     }
 
     fn min_size(&self) -> (u16, u16) {
-        let width = self.title.len() as u16
-            + if self.show_icon { 3 } else { 0 }
-            + self.subtitle.as_ref().map_or(0, |s| s.len() as u16 + 3);
-        (width.max(20), 3)
+        let icon_width = if self.show_icon { 3 } else { 0 };
+        let subtitle_width = self.subtitle.as_ref().map_or(0, |s| s.len() as u16 + 3);
+        let total_width = self.title.len() as u16 + icon_width + subtitle_width;
+        (total_width.max(MIN_CONTENT_WIDTH), TITLE_BAR_HEIGHT)
     }
 }
 
@@ -298,7 +309,7 @@ impl Widget for StatusBarWidget {
     }
 
     fn min_size(&self) -> (u16, u16) {
-        (40, 3)
+        (MIN_CONTENT_WIDTH * 2, STATUS_BAR_HEIGHT)
     }
 }
 
@@ -487,22 +498,28 @@ impl Widget for HelpWidget {
     }
 
     fn min_size(&self) -> (u16, u16) {
+        let separator_length = 5; // " - " plus padding
+        let min_help_width = MIN_CONTENT_WIDTH * 2;
+        let min_help_height = 10;
+        let border_padding = 4;
+        let section_padding = 2;
+
         let width = self
             .sections
             .iter()
             .flat_map(|s| s.items.iter())
-            .map(|item| item.key.len() + item.description.len() + 5)
+            .map(|item| item.key.len() + item.description.len() + separator_length)
             .max()
-            .unwrap_or(40) as u16;
+            .unwrap_or(min_help_width as usize) as u16;
 
         let height = self
             .sections
             .iter()
-            .map(|s| s.items.len() + 2)
+            .map(|s| s.items.len() + section_padding)
             .sum::<usize>() as u16
-            + 4; // Borders and padding
+            + border_padding;
 
-        (width.max(40), height.max(10))
+        (width.max(min_help_width), height.max(min_help_height))
     }
 }
 
@@ -540,23 +557,42 @@ impl HelpItem {
 
 /// Utility function to create centered rectangle
 pub fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
+    // Clamp percentages to valid ranges
+    let safe_percent_x = percent_x.clamp(1, 100);
+    let safe_percent_y = percent_y.clamp(1, 100);
+
+    let margin_x = (100 - safe_percent_x) / 2;
+    let margin_y = (100 - safe_percent_y) / 2;
+
     let popup_layout = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
-            Constraint::Percentage((100 - percent_y) / 2),
-            Constraint::Percentage(percent_y),
-            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(margin_y),
+            Constraint::Percentage(safe_percent_y),
+            Constraint::Percentage(margin_y),
         ])
         .split(r);
 
-    Layout::default()
+    // Safety check for layout chunks
+    if popup_layout.len() < 2 {
+        return r; // Fallback to full area
+    }
+
+    let horizontal_layout = Layout::default()
         .direction(Direction::Horizontal)
         .constraints([
-            Constraint::Percentage((100 - percent_x) / 2),
-            Constraint::Percentage(percent_x),
-            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(margin_x),
+            Constraint::Percentage(safe_percent_x),
+            Constraint::Percentage(margin_x),
         ])
-        .split(popup_layout[1])[1]
+        .split(popup_layout[1]);
+
+    // Safety check for horizontal chunks
+    if horizontal_layout.len() < 2 {
+        return popup_layout[1]; // Fallback to vertical center
+    }
+
+    horizontal_layout[1]
 }
 
 /// Create a styled block with the given border state
@@ -634,12 +670,24 @@ mod tests {
             width: 100,
             height: 50,
         };
-        let centered = centered_rect(50, 50, area);
+        let centered = centered_rect(CENTERED_LAYOUT_PERCENTAGE_SPLIT, CENTERED_LAYOUT_PERCENTAGE_SPLIT, area);
 
         assert_eq!(centered.width, 50);
         assert_eq!(centered.height, 25);
         assert_eq!(centered.x, 25);
         assert_eq!(centered.y, 12); // (50 - 25) / 2 = 12
+    }
+
+    #[test]
+    fn test_centered_rect_edge_cases() {
+        let small_area = Rect { x: 0, y: 0, width: 1, height: 1 };
+
+        // Test with extreme percentages
+        let result1 = centered_rect(0, 0, small_area);
+        assert_eq!(result1.width, 1); // Should clamp to minimum
+
+        let result2 = centered_rect(150, 150, small_area);
+        assert_eq!(result2.width, 1); // Should clamp to maximum
     }
 
     #[test]
