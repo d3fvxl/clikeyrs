@@ -6,7 +6,7 @@
 use crate::dictionary::types::{SessionSummary, TrainingSession};
 use crate::ui::theme::Theme;
 use crate::ui::traits::*;
-use crate::ui::widgets::centered_rect;
+
 use crate::Result;
 use crossterm::{
     event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent},
@@ -18,7 +18,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Clear, Paragraph},
+    widgets::{Paragraph},
     Terminal,
 };
 use std::io::{self, Stdout};
@@ -170,15 +170,12 @@ impl ModernTerminalTrainer {
                     session.record_block_result(stats)
                         .map_err(|e| crate::Error::Training(format!("Failed to record result: {}", e)))?;
 
-                    // Show completion message and brief pause
-                    self.show_block_completion_message()?;
-
-                    // Try to move to the next block
+                    // Move to the next block instantly without showing popup
                     if session.next_block().map_err(|e| crate::Error::Training(format!("Failed to get next block: {}", e)))?.is_none() {
                         // No more blocks - session complete
                         break;
                     }
-                    // Continue with next block
+                    // Continue with next block - timer will start on first input
                 }
                 BlockResult::UserExit => {
                     // User chose to exit - end session
@@ -191,8 +188,8 @@ impl ModernTerminalTrainer {
     }
 
     /// Run a single block training loop
-    fn run_block_loop(&mut self, content: &str, session_start_time: Instant) -> Result<BlockResult> {
-        let block_start_time = Instant::now();
+    fn run_block_loop(&mut self, content: &str, _session_start_time: Instant) -> Result<BlockResult> {
+        let mut block_start_time: Option<Instant> = None; // Timer starts on first input
         let mut typing_position = 0;
         let mut errors = Vec::new();
         let content_chars: Vec<char> = content.chars().collect();
@@ -208,6 +205,11 @@ impl ModernTerminalTrainer {
                         }
                         Event::Key(KeyEvent { code: KeyCode::Char(ch), .. }) => {
                             if typing_position < content_chars.len() {
+                                // Start timer on first input
+                                if block_start_time.is_none() {
+                                    block_start_time = Some(Instant::now());
+                                }
+
                                 let expected_char = content_chars[typing_position];
                                 let is_correct = ch == expected_char;
 
@@ -216,7 +218,10 @@ impl ModernTerminalTrainer {
                                 }
 
                                 typing_position += 1;
-                                self.update_statistics(typing_position, &errors, session_start_time.elapsed());
+
+                                // Update statistics with block time if started, otherwise use zero duration
+                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
+                                self.update_statistics(typing_position, &errors, duration);
                             }
                         }
                         Event::Key(KeyEvent { code: KeyCode::Backspace, .. }) => {
@@ -226,7 +231,10 @@ impl ModernTerminalTrainer {
                                 if let Some(pos) = errors.iter().position(|&x| x == typing_position) {
                                     errors.remove(pos);
                                 }
-                                self.update_statistics(typing_position, &errors, session_start_time.elapsed());
+
+                                // Update statistics with block time if started, otherwise use zero duration
+                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
+                                self.update_statistics(typing_position, &errors, duration);
                             }
                         }
                         _ => {}
@@ -237,10 +245,11 @@ impl ModernTerminalTrainer {
             // Check if block is completed
             if typing_position >= content_chars.len() {
                 // Block completed - create statistics and return
+                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
                 let final_stats = crate::core::Statistics::new(
                     typing_position,
                     errors.len(),
-                    block_start_time.elapsed(),
+                    duration,
                     content_chars.len(),
                 );
 
@@ -316,101 +325,70 @@ impl ModernTerminalTrainer {
     ) {
         let area = frame.size();
 
-        // Create horizontal padding for entire app
-        let horizontal_chunks = Layout::default()
-            .direction(Direction::Horizontal)
-            .constraints([
-                Constraint::Length(2),      // Left padding
-                Constraint::Min(40),        // Main content area
-                Constraint::Length(2),      // Right padding
-            ])
-            .split(area);
-
-        // Create main layout with proper vertical spacing
+        // Create clean, borderless layout with optimal proportions
         let main_chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(1),      // Top padding
-                Constraint::Min(15),        // Main content area
+                Constraint::Length(1),      // Minimal top padding
+                Constraint::Length(2),      // Compact title
+                Constraint::Percentage(75), // Large code area (hero element) - increased
+                Constraint::Length(3),      // Compact stats
+                Constraint::Length(1),      // Minimal help
                 Constraint::Length(1),      // Bottom padding
             ])
-            .split(horizontal_chunks[1]);
+            .split(area);
 
-        let chunks = Layout::default()
-            .direction(Direction::Vertical)
-            .constraints([
-                Constraint::Length(3),      // Title
-                Constraint::Length(3),      // Spacer after title - increased for better breathing room
-                Constraint::Min(10),        // Code area - increased minimum height
-                Constraint::Length(3),      // Spacer before progress - increased
-                Constraint::Length(1),      // Progress
-                Constraint::Length(4),      // Stats
-                Constraint::Length(2),      // Help
-            ])
-            .split(main_chunks[1]);
-
-        // Title with block information and enhanced styling
+        // Minimal title area - no borders, subtle text
+        // Title with ready state indication
         let title_text = if let (Some(current), Some(total)) = (current_block, total_blocks) {
-            format!("⌨️  CLIKEYRS - Modern Keyboard Trainer - Block {}/{}", current, total)
+            if typing_position == 0 && stats.session_duration.as_millis() == 0 {
+                format!("Block {}/{} - Ready to type", current, total)
+            } else {
+                format!("Block {}/{}", current, total)
+            }
         } else {
-            "⌨️  CLIKEYRS - Modern Keyboard Trainer".to_string()
+            if typing_position == 0 && stats.session_duration.as_millis() == 0 {
+                "CLIKEYRS - Ready to type".to_string()
+            } else {
+                "CLIKEYRS".to_string()
+            }
+        };
+
+        let title_style = if typing_position == 0 && stats.session_duration.as_millis() == 0 {
+            theme.typography.special.info
+        } else {
+            theme.typography.special.subtle
         };
 
         let title = Paragraph::new(title_text)
-            .style(theme.typography.headings.title)
-            .alignment(Alignment::Center)
-            .block(
-                Block::default()
-                    .borders(Borders::ALL)
-                    .border_style(theme.components.borders.focused)
-                    .title(" Training Session ")
-            );
-        frame.render_widget(title, chunks[0]);
-
-        // Code display - centered between spacers (chunks[2])
-        Self::render_code_block_static(frame, chunks[2], content, typing_position, errors, theme);
-
-        // Progress bar - now at chunks[4] with enhanced visual design
-        let progress = typing_position as f32 / content.chars().count() as f32;
-        let progress_percent = progress * 100.0;
-
-        // Create a visual progress bar with blocks
-        let bar_width = chunks[4].width.saturating_sub(20) as usize; // Leave space for text
-        let filled_blocks = ((progress * bar_width as f32) as usize).min(bar_width);
-        let empty_blocks = bar_width - filled_blocks;
-
-        let progress_bar = "█".repeat(filled_blocks) + &"░".repeat(empty_blocks);
-        let progress_text = format!("📊 Progress: {:.1}% [{}]", progress_percent, progress_bar);
-
-        let progress_widget = Paragraph::new(progress_text)
-            .style(if progress_percent >= 75.0 {
-                theme.components.stats_panel.good_values
-            } else if progress_percent >= 25.0 {
-                theme.typography.special.info
-            } else {
-                theme.typography.special.warning
-            })
+            .style(title_style)
             .alignment(Alignment::Center);
-        frame.render_widget(progress_widget, chunks[4]);
+        frame.render_widget(title, main_chunks[1]);
 
-        // Statistics - now at chunks[5]
-        Self::render_statistics_static(frame, chunks[5], stats, theme);
+        // Code display - hero element takes most space
+        Self::render_code_block_static(frame, main_chunks[2], content, typing_position, errors, theme);
 
-        // Help with block completion info - now at chunks[6] with enhanced styling
-        let help_text = if current_block.is_some() && total_blocks.is_some() {
-            "💡 ESC: Exit | Backspace: Correct Mistakes | Complete this block to continue"
+        // Compact statistics with progress
+        let progress = typing_position as f32 / content.chars().count() as f32;
+        Self::render_statistics_static(frame, main_chunks[3], stats, theme, progress);
+
+        // Contextual help text based on typing state
+        let help_text = if typing_position == 0 && stats.session_duration.as_millis() == 0 {
+            "Start typing to begin • ESC: Exit"
         } else {
-            "💡 ESC: Exit | Backspace: Correct Mistakes | Focus and accuracy over speed"
+            "ESC: Exit • Backspace: Correct"
         };
+
+        let help_style = if typing_position == 0 && stats.session_duration.as_millis() == 0 {
+            theme.typography.special.info
+        } else {
+            theme.typography.special.subtle
+        };
+
         let help_widget = Paragraph::new(help_text)
-            .style(theme.typography.special.info)
-            .alignment(Alignment::Center)
-            .block(
-                Block::default()
-                    .borders(Borders::TOP)
-                    .border_style(theme.components.borders.default)
-            );
-        frame.render_widget(help_widget, chunks[6]);
+            .style(help_style)
+            .alignment(Alignment::Center);
+        frame.render_widget(help_widget, main_chunks[4]);
     }
 
     /// Render code block with typing feedback (static version)
@@ -422,22 +400,16 @@ impl ModernTerminalTrainer {
         errors: &[usize],
         theme: &Theme,
     ) {
-        let block = Block::default()
-            .title("Training Content")
-            .borders(Borders::ALL)
-            .border_style(theme.components.borders.default);
+        // No borders - clean, minimal design
+        let inner_area = area;
 
-        let inner_area = block.inner(area);
-        frame.render_widget(block, area);
-
-        // Create styled text with proper centering
-        // Create main layout with proper vertical spacing for centering
+        // Create styled text with better centering for borderless design
         let content_lines: Vec<&str> = content.lines().collect();
         let mut lines = Vec::new();
         let mut char_index = 0;
 
-        // Calculate available dimensions with additional padding
-        let available_width = inner_area.width.saturating_sub(8) as usize; // More horizontal margin
+        // Calculate available dimensions - full area since no borders
+        let available_width = inner_area.width.saturating_sub(4) as usize; // Minimal margin
         let available_height = inner_area.height as usize;
 
         // Find the maximum line length for horizontal centering
@@ -456,7 +428,7 @@ impl ModernTerminalTrainer {
             let horizontal_padding = if available_width > max_line_length && available_width > line_length {
                 (available_width - max_line_length) / 2
             } else {
-                2 // Minimum padding
+                1 // Minimal padding for borderless design
             };
 
             // Add leading padding spaces for centering
@@ -496,15 +468,13 @@ impl ModernTerminalTrainer {
             }
         }
 
-        // Calculate vertical centering - center within the allocated code area
+        // Calculate vertical centering - perfect centering for borderless design
         let content_height = lines.len();
-        let vertical_padding = if available_height > content_height + 6 {
-            // Center vertically within the code area with more generous spacing
+        let vertical_padding = if available_height > content_height {
+            // Perfect centering
             (available_height - content_height) / 2
-        } else if available_height > content_height + 2 {
-            3 // Increased minimum top padding for better appearance
         } else {
-            1 // Very minimal padding if space is tight
+            0 // No padding if content exceeds area
         };
 
         // Add empty lines at the top for vertical centering
@@ -522,63 +492,33 @@ impl ModernTerminalTrainer {
     }
 
     /// Render statistics panel (static version)
-    fn render_statistics_static(frame: &mut ratatui::Frame, area: Rect, stats: &LiveStatistics, theme: &Theme) {
-        let block = Block::default()
-            .title("Statistics")
-            .borders(Borders::ALL)
-            .border_style(theme.components.borders.default);
+    fn render_statistics_static(frame: &mut ratatui::Frame, area: Rect, stats: &LiveStatistics, theme: &Theme, progress: f32) {
+        // Borderless statistics for clean minimal design
+        let inner_area = area;
 
-        let inner_area = block.inner(area);
-        frame.render_widget(block, area);
-
-        // Create statistics layout with more space
+        // Create horizontal statistics layout for compact display
         let stats_chunks = Layout::default()
-            .direction(Direction::Vertical)
+            .direction(Direction::Horizontal)
             .constraints([
-                Constraint::Length(1),      // Top spacing
-                Constraint::Length(1),      // Performance stats
-                Constraint::Length(1),      // Progress stats
-                Constraint::Length(1),      // Bottom spacing
+                Constraint::Percentage(50), // Left stats
+                Constraint::Percentage(50), // Right stats
             ])
             .split(inner_area);
 
-        // Line 1: WPM and Accuracy with performance-based styling
-        let accuracy_style = if stats.accuracy >= 95.0 {
-            theme.components.stats_panel.good_values
-        } else if stats.accuracy >= 85.0 {
-            theme.components.stats_panel.values
-        } else {
-            theme.components.stats_panel.poor_values
-        };
-
-        let wpm_style = if stats.wpm >= 40.0 {
-            theme.components.stats_panel.good_values
-        } else if stats.wpm >= 25.0 {
-            theme.components.stats_panel.values
-        } else {
-            theme.components.stats_panel.poor_values
-        };
-
-        let line1 = format!(
-            "WPM: {:.1} | Net WPM: {:.1} | Accuracy: {:.1}%",
-            stats.wpm, stats.net_wpm, stats.accuracy
-        );
-        let wpm_paragraph = Paragraph::new(line1)
-            .style(wpm_style)
+        // Compact left stats: WPM and Accuracy
+        let left_stats = format!("WPM: {:.1}  Accuracy: {:.1}%", stats.wpm, stats.accuracy);
+        let left_paragraph = Paragraph::new(left_stats)
+            .style(theme.components.stats_panel.values)
             .alignment(Alignment::Center);
-        frame.render_widget(wpm_paragraph, stats_chunks[1]);
+        frame.render_widget(left_paragraph, stats_chunks[0]);
 
-        // Line 2: Characters and Errors with better formatting
-        let line2 = format!(
-            "Characters: {} | Errors: {} | Time: {:.1}s",
-            stats.chars_typed,
-            stats.errors,
-            stats.session_duration.as_secs_f64()
-        );
-        let chars_paragraph = Paragraph::new(line2)
+        // Compact right stats: Characters, Errors, and Progress
+        let progress_percent = progress * 100.0;
+        let right_stats = format!("Chars: {}  Errors: {}  Progress: {:.1}%", stats.chars_typed, stats.errors, progress_percent);
+        let right_paragraph = Paragraph::new(right_stats)
             .style(theme.components.stats_panel.labels)
             .alignment(Alignment::Center);
-        frame.render_widget(chars_paragraph, stats_chunks[2]);
+        frame.render_widget(right_paragraph, stats_chunks[1]);
 
         // Remove the performance indicator to save space
     }
@@ -599,90 +539,12 @@ impl crate::ui::Trainer for ModernTerminalTrainer {
     }
 
     fn show_message(&mut self, message: &str) -> Result<()> {
-        self.initialize_terminal()?;
-
-        if let Some(ref mut terminal) = self.terminal {
-            terminal.draw(|frame| {
-                let area = frame.size();
-                let popup_area = centered_rect(60, 30, area);
-
-                // Clear background
-                frame.render_widget(Clear, popup_area);
-
-                // Create message box
-                let block = Block::default()
-                    .title("Message")
-                    .borders(Borders::ALL)
-                    .border_style(self.theme.components.borders.focused);
-
-                let paragraph = Paragraph::new(message)
-                    .style(self.theme.typography.special.info)
-                    .alignment(Alignment::Center)
-                    .block(block);
-
-                frame.render_widget(paragraph, popup_area);
-            }).map_err(|e| crate::Error::Training(format!("Failed to render message: {}", e)))?;
-
-            // Wait for user input with timeout to prevent hanging
-            let timeout = Duration::from_secs(30); // 30 second timeout
-            let start = std::time::Instant::now();
-            loop {
-                if event::poll(Duration::from_millis(100))? {
-                    if let Ok(Event::Key(_)) = event::read() {
-                        break;
-                    }
-                }
-                if start.elapsed() > timeout {
-                    break; // Prevent infinite hang
-                }
-            }
-        }
-
-        self.cleanup_terminal()?;
+        println!("💬 {}", message);
         Ok(())
     }
 
     fn show_error(&mut self, error: &str) -> Result<()> {
-        self.initialize_terminal()?;
-
-        if let Some(ref mut terminal) = self.terminal {
-            terminal.draw(|frame| {
-                let area = frame.size();
-                let popup_area = centered_rect(60, 30, area);
-
-                // Clear background
-                frame.render_widget(Clear, popup_area);
-
-                // Create error box
-                let block = Block::default()
-                    .title("Error")
-                    .borders(Borders::ALL)
-                    .border_style(self.theme.components.borders.error);
-
-                let paragraph = Paragraph::new(format!("❌ {}", error))
-                    .style(self.theme.typography.special.error)
-                    .alignment(Alignment::Center)
-                    .block(block);
-
-                frame.render_widget(paragraph, popup_area);
-            }).map_err(|e| crate::Error::Training(format!("Failed to render error: {}", e)))?;
-
-            // Wait for user input with timeout
-            let timeout = Duration::from_secs(30);
-            let start = std::time::Instant::now();
-            loop {
-                if event::poll(Duration::from_millis(100))? {
-                    if let Ok(Event::Key(_)) = event::read() {
-                        break;
-                    }
-                }
-                if start.elapsed() > timeout {
-                    break;
-                }
-            }
-        }
-
-        self.cleanup_terminal()?;
+        eprintln!("❌ {}", error);
         Ok(())
     }
 
@@ -705,84 +567,12 @@ impl ModernTrainer for ModernTerminalTrainer {
     }
 
     fn show_success(&mut self, message: &str) -> Result<()> {
-        self.initialize_terminal()?;
-
-        if let Some(ref mut terminal) = self.terminal {
-            terminal.draw(|frame| {
-                let area = frame.size();
-                let popup_area = centered_rect(60, 30, area);
-
-                frame.render_widget(Clear, popup_area);
-
-                let block = Block::default()
-                    .title("Success")
-                    .borders(Borders::ALL)
-                    .border_style(self.theme.components.borders.success);
-
-                let paragraph = Paragraph::new(format!("✅ {}", message))
-                    .style(self.theme.typography.special.success)
-                    .alignment(Alignment::Center)
-                    .block(block);
-
-                frame.render_widget(paragraph, popup_area);
-            }).map_err(|e| crate::Error::Training(format!("Failed to render success: {}", e)))?;
-
-            let timeout = Duration::from_secs(30);
-            let start = std::time::Instant::now();
-            loop {
-                if event::poll(Duration::from_millis(100))? {
-                    if let Ok(Event::Key(_)) = event::read() {
-                        break;
-                    }
-                }
-                if start.elapsed() > timeout {
-                    break;
-                }
-            }
-        }
-
-        self.cleanup_terminal()?;
+        println!("✅ {}", message);
         Ok(())
     }
 
     fn show_warning(&mut self, message: &str) -> Result<()> {
-        self.initialize_terminal()?;
-
-        if let Some(ref mut terminal) = self.terminal {
-            terminal.draw(|frame| {
-                let area = frame.size();
-                let popup_area = centered_rect(60, 30, area);
-
-                frame.render_widget(Clear, popup_area);
-
-                let block = Block::default()
-                    .title("Warning")
-                    .borders(Borders::ALL)
-                    .border_style(self.theme.components.borders.default);
-
-                let paragraph = Paragraph::new(format!("⚠️ {}", message))
-                    .style(self.theme.typography.special.warning)
-                    .alignment(Alignment::Center)
-                    .block(block);
-
-                frame.render_widget(paragraph, popup_area);
-            }).map_err(|e| crate::Error::Training(format!("Failed to render warning: {}", e)))?;
-
-            let timeout = Duration::from_secs(30);
-            let start = std::time::Instant::now();
-            loop {
-                if event::poll(Duration::from_millis(100))? {
-                    if let Ok(Event::Key(_)) = event::read() {
-                        break;
-                    }
-                }
-                if start.elapsed() > timeout {
-                    break;
-                }
-            }
-        }
-
-        self.cleanup_terminal()?;
+        println!("⚠️ {}", message);
         Ok(())
     }
 
@@ -802,35 +592,7 @@ impl ModernTrainer for ModernTerminalTrainer {
     }
 }
 
-impl ModernTerminalTrainer {
-    /// Show block completion message with brief pause
-    fn show_block_completion_message(&mut self) -> Result<()> {
-        if let Some(ref mut terminal) = self.terminal {
-            terminal.draw(|frame| {
-                let area = frame.size();
-                let popup_area = crate::ui::widgets::centered_rect(50, 20, area);
 
-                frame.render_widget(Clear, popup_area);
-
-                let block = Block::default()
-                    .title("Block Complete!")
-                    .borders(Borders::ALL)
-                    .border_style(self.theme.components.borders.success);
-
-                let paragraph = Paragraph::new("✅ Great job! Moving to next block...")
-                    .style(self.theme.typography.special.success)
-                    .alignment(Alignment::Center)
-                    .block(block);
-
-                frame.render_widget(paragraph, popup_area);
-            }).map_err(|e| crate::Error::Training(format!("Failed to render completion message: {}", e)))?;
-
-            // Brief pause to show the completion message
-            std::thread::sleep(Duration::from_millis(1500));
-        }
-        Ok(())
-    }
-}
 
 impl Drop for ModernTerminalTrainer {
     fn drop(&mut self) {

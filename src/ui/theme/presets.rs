@@ -39,9 +39,9 @@ pub fn dark_theme() -> Theme {
                 correct: Style::default().fg(colors::GREEN_400),
                 error: Style::default().fg(colors::RED_400).bg(colors::RED_900),
                 cursor: Style::default()
-                    .fg(colors::WHITE)
-                    .bg(colors::BLUE_600)
-                    .add_modifier(Modifier::BOLD),
+                    .fg(colors::BLACK)
+                    .bg(colors::CYAN_400)
+                    .add_modifier(Modifier::BOLD | Modifier::REVERSED),
                 pending: Style::default().fg(colors::GRAY_500),
             },
             special: SpecialTextStyles {
@@ -57,8 +57,8 @@ pub fn dark_theme() -> Theme {
         },
         components: ComponentStyles {
             progress_bar: ProgressBarStyles {
-                filled: Style::default().fg(colors::GREEN_500),
-                empty: Style::default().fg(colors::GRAY_700),
+                filled: Style::default().fg(colors::CYAN_400).add_modifier(Modifier::BOLD),
+                empty: Style::default().fg(colors::GRAY_800),
                 border: Style::default().fg(colors::GRAY_600),
             },
             stats_panel: StatsPanelStyles {
@@ -166,9 +166,9 @@ pub fn light_theme() -> Theme {
                 correct: Style::default().fg(colors::GREEN_700),
                 error: Style::default().fg(colors::RED_700).bg(colors::RED_100),
                 cursor: Style::default()
-                    .fg(colors::BLACK)
-                    .bg(colors::CYAN_400)
-                    .add_modifier(Modifier::BOLD),
+                    .fg(colors::WHITE)
+                    .bg(colors::BLUE_700)
+                    .add_modifier(Modifier::BOLD | Modifier::REVERSED),
                 pending: Style::default().fg(colors::GRAY_400),
             },
             special: SpecialTextStyles {
@@ -184,8 +184,8 @@ pub fn light_theme() -> Theme {
         },
         components: ComponentStyles {
             progress_bar: ProgressBarStyles {
-                filled: Style::default().fg(colors::GREEN_600),
-                empty: Style::default().fg(colors::GRAY_300),
+                filled: Style::default().fg(colors::BLUE_600).add_modifier(Modifier::BOLD),
+                empty: Style::default().fg(colors::GRAY_200),
                 border: Style::default().fg(colors::GRAY_400),
             },
             stats_panel: StatsPanelStyles {
@@ -253,8 +253,8 @@ pub fn high_contrast_theme() -> Theme {
                     .add_modifier(Modifier::BOLD),
                 cursor: Style::default()
                     .fg(colors::BLACK)
-                    .bg(colors::WHITE)
-                    .add_modifier(Modifier::BOLD),
+                    .bg(colors::YELLOW_300)
+                    .add_modifier(Modifier::BOLD | Modifier::REVERSED | Modifier::UNDERLINED),
                 pending: Style::default().fg(colors::GRAY_400).add_modifier(Modifier::BOLD),
             },
             special: SpecialTextStyles {
@@ -275,9 +275,9 @@ pub fn high_contrast_theme() -> Theme {
         components: ComponentStyles {
             progress_bar: ProgressBarStyles {
                 filled: Style::default()
-                    .fg(colors::GREEN_300)
+                    .fg(colors::WHITE)
                     .add_modifier(Modifier::BOLD),
-                empty: Style::default().fg(colors::GRAY_600),
+                empty: Style::default().fg(colors::GRAY_700),
                 border: Style::default().fg(colors::WHITE),
             },
             stats_panel: StatsPanelStyles {
