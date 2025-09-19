@@ -2,13 +2,13 @@
 
 ## AI Agent Context
 
-Converts source code files into structured semantic blocks for typing practice. Handles language-specific tokenization, syntax recognition, and semantic grouping through trait-based extensible architecture.
+Converts source code files into structured semantic blocks for typing practice using AST (Abstract Syntax Tree) parsing for Rust and fallback parsers for other languages. Provides true semantic understanding and accurate code structure analysis.
 
 ## Module Structure
 
 - `mod.rs`: Parser factory and concrete enum wrapper
 - `traits.rs`: LanguageParser trait and configuration types
-- `rust.rs`: Rust-specific parser with advanced patterns
+- `ast_rust.rs`: AST-based Rust parser with semantic understanding
 - `common.rs`: Fallback parser for unsupported languages
 
 ## Architecture
@@ -16,7 +16,7 @@ Converts source code files into structured semantic blocks for typing practice. 
 ### Parser Factory Pattern
 ```rust
 pub enum Parser {
-    Rust(Box<rust::RustParser>),
+    AstRust(Box<ast_rust::AstRustParser>),
     Common(Box<CommonParser>),
 }
 ```
@@ -33,27 +33,29 @@ pub trait LanguageParser {
 
 ## Parsing Strategy
 
-**Pipeline**: Source → Line Processing → Pattern Matching → Token Creation → Block Formation
+**Pipeline**: Source → AST Parsing → Semantic Analysis → Block Formation → Token Creation
 
-### Tokenization Logic
-- Pattern priority: Keywords before identifiers (prevents misclassification)
-- Regex anchoring: Patterns matched at string start (^pattern)
-- Fallback strategy: Character-by-character when patterns fail
-- Context preservation: Line/column tracking
+### AST-Based Processing
+- Semantic understanding: True code structure analysis via syn crate
+- Context awareness: Understands scope, nesting, and relationships
+- Accurate boundaries: Respects semantic units (functions, blocks, etc.)
+- Token mapping: AST spans mapped to source locations
 
-### Block Formation
-- Brace matching: Track `{}` pairs for multi-line constructs
-- Line grouping: Consecutive similar lines (imports, comments)
-- Size management: Auto-split oversized blocks
-- Complexity scoring: Difficulty assessment
+### Semantic Block Formation
+- Hierarchical structure: Functions, impl blocks, structs, enums
+- Granular control: Signatures vs bodies, methods vs complete impl blocks
+- Smart splitting: Respects semantic boundaries when size limits exceeded
+- Configurable complexity: Statement, expression, function, or module level
 
 ## Language Support
 
-### Rust Parser (`rust.rs`)
-- Function/struct/enum/impl detection
-- 140+ keyword patterns
-- Lifetime and generic handling
-- Macro recognition
+### AST Rust Parser (`ast_rust.rs`)
+- Complete AST analysis using syn crate
+- Function signature/body separation
+- Generic constraints extraction
+- Impl block method separation
+- Struct field analysis
+- Enum variant extraction
 
 ### Common Parser (`common.rs`)
 - C-family language support
@@ -64,28 +66,34 @@ pub trait LanguageParser {
 ## Extension Guidelines
 
 ### Adding New Language
-1. Create parser implementing `LanguageParser` trait
+1. Create AST parser implementing `LanguageParser` trait (preferred)
 2. Add language to `Language` enum in `core/mod.rs`
 3. Update factory in `parsers/mod.rs`
-4. Define language-specific regex patterns
+4. Implement AST visitor pattern for semantic analysis
 5. Add comprehensive tests
+6. Fallback: Use common parser for basic support
 
 ### Configuration Options
 - `include_comments`: Comment blocks in training
 - `include_imports`: Import/use statements
 - `max_block_size`: Auto-split threshold
-- `complexity_threshold`: Minimum difficulty filter
+- `block_granularity`: Statement, expression, function, or module level
+- `preserve_signatures`: Separate function signatures from bodies
+- `semantic_grouping`: Group related constructs (impl methods)
+- `extract_method_chains`: Extract complex method call chains
 
 ## Performance Characteristics
 
-- Time: O(n) where n = source length
-- Memory: ~100 bytes per token, ~2x source size peak
-- Optimizations: Compiled regex patterns, string interning, streaming for large files
+- AST Parsing: O(n log n) where n = source length (syn parser complexity)
+- Memory: ~300 bytes per token, ~4x source size peak during AST analysis
+- Optimizations: Lazy block extraction, incremental parsing, efficient AST traversal
+- Caching: Parse once, extract multiple block configurations
 
 ## Architecture Constraints
 
-- Error recovery: Continue parsing after errors, return partial results
-- Memory management: Temporary vectors during grouping, efficient string handling
-- Threading: Parser instances are not thread-safe, create per-thread
+- Error recovery: AST parsing fails gracefully, fallback to common parser
+- Memory management: AST trees consume more memory but provide better accuracy
+- Threading: Parser instances are thread-safe for read operations
+- Semantic accuracy: Prioritizes correctness over parsing speed
 
-Extension points: new languages via trait implementation, custom tokenization patterns, block formation strategies. See individual source files for detailed implementation patterns.
+Extension points: new AST-based languages via trait implementation, custom semantic analysis, advanced block formation strategies. AST approach enables real-world code pattern recognition for better typing practice.

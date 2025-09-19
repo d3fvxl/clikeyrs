@@ -159,6 +159,28 @@ pub enum SemanticBlockType {
     Expression,
     /// Module or namespace definition
     Module,
+
+    // New AST-derived types
+    /// Just function signature for practice
+    FunctionSignature,
+    /// Function body without signature
+    FunctionBody,
+    /// Complete function including signature + body
+    CompleteFunction,
+    /// Complete impl block
+    ImplBlock,
+    /// Individual method within impl
+    MethodDefinition,
+    /// Just struct field definitions
+    StructFields,
+    /// Enum variant definitions
+    EnumVariants,
+    /// Match expression arms
+    MatchArms,
+    /// Where clauses and generic bounds
+    GenericConstraints,
+    /// Top-level module items
+    ModuleItems,
 }
 
 
@@ -302,6 +324,16 @@ impl fmt::Display for SemanticBlockType {
             SemanticBlockType::CommentBlock => "Comment Block",
             SemanticBlockType::Expression => "Expression",
             SemanticBlockType::Module => "Module",
+            SemanticBlockType::FunctionSignature => "Function Signature",
+            SemanticBlockType::FunctionBody => "Function Body",
+            SemanticBlockType::CompleteFunction => "Complete Function",
+            SemanticBlockType::ImplBlock => "Implementation Block",
+            SemanticBlockType::MethodDefinition => "Method Definition",
+            SemanticBlockType::StructFields => "Struct Fields",
+            SemanticBlockType::EnumVariants => "Enum Variants",
+            SemanticBlockType::MatchArms => "Match Arms",
+            SemanticBlockType::GenericConstraints => "Generic Constraints",
+            SemanticBlockType::ModuleItems => "Module Items",
         };
         write!(f, "{}", name)
     }

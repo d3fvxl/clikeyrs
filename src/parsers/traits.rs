@@ -3,6 +3,25 @@
 use crate::core::{Language, SemanticBlock, Token};
 use crate::Result;
 
+/// Block granularity levels for AST parsing
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlockGranularity {
+    /// Individual statements
+    Statement,
+    /// Expression groups
+    Expression,
+    /// Complete functions
+    Function,
+    /// Module-level constructs
+    Module,
+}
+
+impl Default for BlockGranularity {
+    fn default() -> Self {
+        BlockGranularity::Function
+    }
+}
+
 /// Configuration for parsing operations
 #[derive(Debug, Clone)]
 pub struct ParseConfig {
@@ -16,6 +35,16 @@ pub struct ParseConfig {
     pub extract_descriptions: bool,
     /// Minimum block size (blocks smaller than this will be grouped)
     pub min_block_size: usize,
+
+    // AST-specific options (AST is always enabled for supported languages)
+    /// Block granularity level for AST parsing
+    pub block_granularity: BlockGranularity,
+    /// Preserve function signatures as separate blocks
+    pub preserve_signatures: bool,
+    /// Extract method chains as practice blocks
+    pub extract_method_chains: bool,
+    /// Enable semantic grouping of related constructs
+    pub semantic_grouping: bool,
 }
 
 impl ParseConfig {
@@ -27,6 +56,10 @@ impl ParseConfig {
             include_imports: true,
             extract_descriptions: true,
             min_block_size: 5,
+            block_granularity: BlockGranularity::default(),
+            preserve_signatures: true,
+            extract_method_chains: false,
+            semantic_grouping: true,
         }
     }
 
@@ -38,6 +71,10 @@ impl ParseConfig {
             include_imports: false,
             extract_descriptions: true,
             min_block_size: 5,
+            block_granularity: BlockGranularity::Statement,
+            preserve_signatures: true,
+            extract_method_chains: false,
+            semantic_grouping: false,
         }
     }
 
@@ -54,6 +91,10 @@ impl ParseConfig {
             include_imports: true,
             extract_descriptions: true,
             min_block_size: 10,
+            block_granularity: BlockGranularity::Module,
+            preserve_signatures: false, // Advanced users practice complete functions
+            extract_method_chains: true,
+            semantic_grouping: true,
         }
     }
 
@@ -78,6 +119,30 @@ impl ParseConfig {
     /// Set minimum block size
     pub fn with_min_block_size(mut self, size: usize) -> Self {
         self.min_block_size = size;
+        self
+    }
+
+    /// Set block granularity for AST parsing
+    pub fn with_granularity(mut self, granularity: BlockGranularity) -> Self {
+        self.block_granularity = granularity;
+        self
+    }
+
+    /// Set whether to preserve signatures as separate blocks
+    pub fn with_preserve_signatures(mut self, preserve: bool) -> Self {
+        self.preserve_signatures = preserve;
+        self
+    }
+
+    /// Set whether to extract method chains
+    pub fn with_method_chains(mut self, extract: bool) -> Self {
+        self.extract_method_chains = extract;
+        self
+    }
+
+    /// Set whether to enable semantic grouping
+    pub fn with_semantic_grouping(mut self, enabled: bool) -> Self {
+        self.semantic_grouping = enabled;
         self
     }
 }

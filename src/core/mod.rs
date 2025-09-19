@@ -6,7 +6,7 @@ pub mod token;
 
 pub use error::CoreError;
 pub use statistics::{Statistics, TrainingResult};
-pub use token::{SemanticBlock, Token, TokenType};
+pub use token::{SemanticBlock, SemanticBlockType, Token, TokenType};
 
 /// Language identifier for parsers
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

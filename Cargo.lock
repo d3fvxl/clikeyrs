@@ -47,10 +47,13 @@ version = "0.1.0"
 dependencies = [
  "bitflags",
  "crossterm",
+ "proc-macro2",
+ "quote",
  "ratatui",
  "regex",
  "serde",
  "serde_json",
+ "syn",
  "thiserror",
 ]
 

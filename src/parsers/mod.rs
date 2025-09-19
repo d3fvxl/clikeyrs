@@ -5,36 +5,37 @@ use crate::Result;
 use std::path::Path;
 
 pub mod common;
-pub mod rust;
+pub mod ast_rust;
 pub mod traits;
 
 pub use common::CommonParser;
-pub use traits::{LanguageParser, ParseConfig, ParseResult};
+pub use ast_rust::AstRustParser;
+pub use traits::{LanguageParser, ParseConfig, ParseResult, BlockGranularity};
 
 /// Concrete parser enum to avoid object safety issues
 pub enum Parser {
-    Rust(Box<rust::RustParser>),
+    AstRust(Box<ast_rust::AstRustParser>),
     Common(Box<CommonParser>),
 }
 
 impl LanguageParser for Parser {
     fn supported_language(&self) -> Language {
         match self {
-            Parser::Rust(p) => p.supported_language(),
+            Parser::AstRust(p) => p.supported_language(),
             Parser::Common(p) => p.supported_language(),
         }
     }
 
     fn parse_source(&self, source: &str, config: ParseConfig) -> Result<ParseResult> {
         match self {
-            Parser::Rust(p) => p.parse_source(source, config),
+            Parser::AstRust(p) => p.parse_source(source, config),
             Parser::Common(p) => p.parse_source(source, config),
         }
     }
 
     fn tokenize_line(&self, line: &str, line_number: usize) -> Result<Vec<crate::core::Token>> {
         match self {
-            Parser::Rust(p) => p.tokenize_line(line, line_number),
+            Parser::AstRust(p) => p.tokenize_line(line, line_number),
             Parser::Common(p) => p.tokenize_line(line, line_number),
         }
     }
@@ -45,7 +46,7 @@ impl LanguageParser for Parser {
         config: &ParseConfig,
     ) -> Result<Vec<crate::core::SemanticBlock>> {
         match self {
-            Parser::Rust(p) => p.group_into_blocks(tokens, config),
+            Parser::AstRust(p) => p.group_into_blocks(tokens, config),
             Parser::Common(p) => p.group_into_blocks(tokens, config),
         }
     }
@@ -55,14 +56,18 @@ impl LanguageParser for Parser {
 pub struct ParserFactory;
 
 impl ParserFactory {
-    /// Create a parser for the given language
+    /// Create a parser for the given language (always uses AST parser for Rust)
     pub fn create_parser(language: Language) -> Parser {
         match language {
-            #[allow(clippy::box_default)]
-            Language::Rust => Parser::Rust(Box::new(rust::RustParser::new())),
+            Language::Rust => Parser::AstRust(Box::new(ast_rust::AstRustParser::new())),
             // Future parsers will be added here
             _ => Parser::Common(Box::new(CommonParser::new(language))),
         }
+    }
+
+    /// Create a parser based on configuration preferences (always uses AST for Rust)
+    pub fn create_with_config(language: Language, _config: &ParseConfig) -> Parser {
+        Self::create_parser(language)
     }
 
     /// Detect language and create appropriate parser from file path
@@ -83,8 +88,18 @@ impl ParserFactory {
 
 /// Parse a file and return semantic blocks
 pub fn parse_file<P: AsRef<Path>>(path: P, config: ParseConfig) -> Result<ParseResult> {
-    let parser = ParserFactory::from_file_path(&path)?;
-    parser.parse_file(path.as_ref(), config)
+    let path_ref = path.as_ref();
+    let extension = path_ref
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .ok_or_else(|| crate::Error::Parse("No file extension found".to_string()))?;
+
+    let language = Language::from_extension(extension).ok_or_else(|| {
+        crate::Error::Parse(format!("Unsupported file extension: {}", extension))
+    })?;
+
+    let parser = ParserFactory::create_parser(language);
+    parser.parse_file(path_ref, config)
 }
 
 /// Parse source code string with specified language
@@ -100,7 +115,7 @@ mod tests {
     #[test]
     fn test_parser_factory_rust() {
         let parser = ParserFactory::create_parser(Language::Rust);
-        // Parser should be created successfully
+        // Parser should be created successfully and should be AST parser
         assert_eq!(parser.supported_language(), Language::Rust);
     }
 
@@ -111,5 +126,16 @@ mod tests {
 
         let result = ParserFactory::from_file_path("test.unknown");
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_config_based_parser_creation() {
+        let config = ParseConfig::new();
+        let parser = ParserFactory::create_with_config(Language::Rust, &config);
+        assert_eq!(parser.supported_language(), Language::Rust);
+
+        let config = ParseConfig::advanced();
+        let parser = ParserFactory::create_with_config(Language::Rust, &config);
+        assert_eq!(parser.supported_language(), Language::Rust);
     }
 }

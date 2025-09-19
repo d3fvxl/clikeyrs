@@ -50,4 +50,10 @@ impl From<regex::Error> for Error {
     }
 }
 
+impl From<syn::Error> for Error {
+    fn from(e: syn::Error) -> Self {
+        Error::Parse(format!("Syntax error: {}", e))
+    }
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
