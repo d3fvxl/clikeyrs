@@ -1,0 +1,53 @@
+# Parsers Module
+
+## Purpose
+Converts source code files into structured semantic blocks for typing practice. Handles language-specific tokenization, syntax recognition, and semantic grouping of code constructs.
+
+## Architecture
+
+### Core Components
+- `traits.rs`: `LanguageParser` trait and configuration types
+- `rust.rs`: Rust-specific parser with advanced regex patterns
+- `common.rs`: Fallback parser for unsupported languages
+- `mod.rs`: Parser factory with boxed enum to avoid large variant issues
+
+### Parser Strategy
+1. **Tokenization**: Regex-based pattern matching for language constructs
+2. **Semantic Grouping**: Logical block formation (functions, types, imports)
+3. **Difficulty Assessment**: Algorithmic complexity scoring based on content
+4. **Block Optimization**: Size-based splitting and filtering
+
+## Key Patterns
+
+### Trait-Based Design
+- `LanguageParser` trait enables easy language extension
+- Factory pattern with concrete enum avoids object-safety issues
+- Default implementations provide fallback behavior
+
+### Tokenization Logic
+- **Pattern Priority**: Keywords checked before identifiers (avoid misclassification)
+- **Regex Anchoring**: Patterns matched at string start to prevent partial matches
+- **Fallback Strategy**: Character-by-character parsing when patterns fail
+
+### Block Formation
+- **Brace Matching**: Tracks `{}` pairs for multi-line constructs
+- **Line Grouping**: Consecutive similar lines (imports, comments) grouped together
+- **Size Management**: Automatic splitting for oversized blocks
+
+## Language Support
+
+### Rust Parser (Advanced)
+- Function/struct/enum/impl detection
+- Keyword recognition with comprehensive regex patterns
+- Rust-specific difficulty assessment (lifetimes, generics, unsafe)
+
+### Common Parser (Fallback)
+- Generic patterns work across C-family languages
+- Basic construct detection (functions, types, control flow)
+- Simple complexity scoring
+
+## Adding New Languages
+1. Create new parser file implementing `LanguageParser`
+2. Add language variant to factory enum
+3. Define regex patterns for language-specific constructs
+4. Implement difficulty assessment for language features

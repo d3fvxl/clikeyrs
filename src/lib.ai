@@ -1,0 +1,60 @@
+# Library Root (lib.rs)
+
+## Purpose
+Public API definition and module organization for the clikeyrs library. Exposes core functionality for external use while maintaining clean module boundaries and comprehensive error handling.
+
+## Public API Design
+
+### Core Exports
+- `Token`, `TokenType`, `SemanticBlock`: Fundamental data structures
+- `Statistics`, `TrainingResult`: Performance tracking types
+- `Language`, `Difficulty`: Configuration enums
+- `Config`: Application configuration management
+
+### Service Exports
+- `LanguageParser`: Trait for implementing new language support
+- `Dictionary`: Block collection and session management
+- `TerminalTrainer`: UI implementation for training sessions
+
+### Module Organization
+- **Core**: Shared types and fundamental abstractions
+- **Parsers**: Language-specific code analysis and tokenization
+- **Dictionary**: Block management and training session orchestration
+- **UI**: User interface implementations and trainer abstractions
+- **Config**: Configuration management and validation
+
+## Error Handling Strategy
+
+### Unified Error Type
+- Single `Error` enum covering all failure modes
+- Automatic conversion from standard library errors (`std::io::Error`)
+- Regex compilation errors wrapped in parse errors
+- Clear error messages for user-facing failures
+
+### Result Type Pattern
+- Consistent `Result<T>` type alias throughout codebase
+- Early error propagation with `?` operator
+- Structured error variants for different failure categories
+
+## Library Design Principles
+
+### Modular Architecture
+- Clean separation between parsing, data management, and UI
+- Trait-based extensibility for adding new languages
+- Configuration-driven behavior with sensible defaults
+
+### Performance Considerations
+- Boxed enum variants to minimize memory overhead
+- Efficient iterator patterns for block traversal
+- Lazy evaluation where possible
+
+### Type Safety
+- Strong typing prevents invalid state combinations
+- Validated construction patterns with error handling
+- Enum-based classification with exhaustive matching
+
+## Usage Patterns
+- Import specific types rather than glob imports
+- Use configuration builders for complex setups
+- Error handling should be explicit at application boundaries
+- Parser factory handles language detection automatically

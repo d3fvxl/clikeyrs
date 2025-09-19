@@ -1,0 +1,37 @@
+# Core Module
+
+## Purpose
+Defines fundamental types and abstractions used throughout the application. Contains shared data structures for tokens, semantic blocks, statistics, and core enumerations.
+
+## Key Types
+
+### Language & Difficulty
+- `Language`: Supported programming languages with extension mapping
+- `Difficulty`: Training difficulty levels (Beginner/Intermediate/Advanced) with size/accuracy thresholds
+
+### Tokens & Blocks
+- `Token`: Individual code elements with type classification (Keyword, Identifier, Operator, etc.)
+- `SemanticBlock`: Logical code groupings (functions, types, expressions) with difficulty assessment
+- `BlockDifficulty`: Complexity rating (Easy/Medium/Hard/Expert) for semantic blocks
+
+### Statistics & Results
+- `Statistics`: Typing performance metrics (WPM, accuracy, timing)
+- `TrainingResult`: Session outcome classification (Perfect/Excellent/Good/Fair/Poor)
+- `SessionTracker`: Real-time statistics collection during typing
+
+## Design Patterns
+
+### Type Safety
+- Strong typing prevents invalid combinations (e.g., wrong language/difficulty pairs)
+- Enum-based classification with display implementations
+- Validated construction with error handling
+
+### Extensibility
+- Language enum easily extended for new programming languages
+- Token types cover broad spectrum of programming constructs
+- Difficulty assessment algorithms can be customized per language
+
+## Important Notes
+- Block difficulty is assessed algorithmically based on content complexity
+- Statistics calculations follow standard typing test conventions (5 chars = 1 word)
+- All timing uses `Duration` for precision and platform independence

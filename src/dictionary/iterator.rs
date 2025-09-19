@@ -1,0 +1,570 @@
+//! Iterator implementation for traversing semantic blocks during training
+
+use crate::core::token::BlockDifficulty;
+use crate::core::{Difficulty, SemanticBlock};
+
+/// Configuration for dictionary iteration
+#[derive(Debug, Clone)]
+pub struct IteratorConfig {
+    /// Target difficulty level
+    pub target_difficulty: Difficulty,
+    /// Whether to shuffle blocks randomly
+    pub shuffle: bool,
+    /// Whether to repeat blocks when iterator is exhausted
+    pub repeat: bool,
+    /// Maximum number of blocks to iterate (None for unlimited)
+    pub max_iterations: Option<usize>,
+    /// Filter configuration
+    pub filter: BlockFilter,
+    /// Whether to prioritize blocks user hasn't seen before
+    pub prioritize_unseen: bool,
+}
+
+impl Default for IteratorConfig {
+    fn default() -> Self {
+        Self {
+            target_difficulty: Difficulty::Intermediate,
+            shuffle: true,
+            repeat: false,
+            max_iterations: None,
+            filter: BlockFilter::default(),
+            prioritize_unseen: true,
+        }
+    }
+}
+
+impl IteratorConfig {
+    /// Create configuration for beginner level
+    pub fn beginner() -> Self {
+        Self {
+            target_difficulty: Difficulty::Beginner,
+            ..Default::default()
+        }
+    }
+
+    /// Create configuration for intermediate level
+    pub fn intermediate() -> Self {
+        Self {
+            target_difficulty: Difficulty::Intermediate,
+            ..Default::default()
+        }
+    }
+
+    /// Create configuration for advanced level
+    pub fn advanced() -> Self {
+        Self {
+            target_difficulty: Difficulty::Advanced,
+            ..Default::default()
+        }
+    }
+
+    /// Enable or disable shuffling
+    pub fn with_shuffle(mut self, shuffle: bool) -> Self {
+        self.shuffle = shuffle;
+        self
+    }
+
+    /// Enable or disable repeating
+    pub fn with_repeat(mut self, repeat: bool) -> Self {
+        self.repeat = repeat;
+        self
+    }
+
+    /// Set maximum iterations
+    pub fn with_max_iterations(mut self, max: usize) -> Self {
+        self.max_iterations = Some(max);
+        self
+    }
+
+    /// Set block filter
+    pub fn with_filter(mut self, filter: BlockFilter) -> Self {
+        self.filter = filter;
+        self
+    }
+}
+
+/// Filter configuration for selecting blocks
+#[derive(Debug, Clone)]
+pub struct BlockFilter {
+    /// Minimum block size in characters
+    pub min_size: Option<usize>,
+    /// Maximum block size in characters
+    pub max_size: Option<usize>,
+    /// Block difficulties to include
+    pub allowed_difficulties: Vec<BlockDifficulty>,
+    /// Block types to exclude
+    pub exclude_types: Vec<crate::core::token::SemanticBlockType>,
+    /// Whether to include comment blocks
+    pub include_comments: bool,
+    /// Whether to include import blocks
+    pub include_imports: bool,
+}
+
+impl Default for BlockFilter {
+    fn default() -> Self {
+        Self {
+            min_size: Some(5),
+            max_size: None,
+            allowed_difficulties: vec![
+                BlockDifficulty::Easy,
+                BlockDifficulty::Medium,
+                BlockDifficulty::Hard,
+                BlockDifficulty::Expert,
+            ],
+            exclude_types: vec![],
+            include_comments: true,
+            include_imports: true,
+        }
+    }
+}
+
+impl BlockFilter {
+    /// Check if a block passes this filter
+    pub fn passes(&self, block: &SemanticBlock, target_difficulty: Difficulty) -> bool {
+        // Check if block is suitable for target difficulty
+        if !block.is_suitable_for_difficulty(target_difficulty) {
+            return false;
+        }
+
+        // Check size constraints
+        let char_count = block.char_count();
+        if let Some(min_size) = self.min_size {
+            if char_count < min_size {
+                return false;
+            }
+        }
+        if let Some(max_size) = self.max_size {
+            if char_count > max_size {
+                return false;
+            }
+        }
+
+        // Check difficulty allowlist
+        if !self.allowed_difficulties.contains(&block.difficulty) {
+            return false;
+        }
+
+        // Check excluded types
+        if self.exclude_types.contains(&block.block_type) {
+            return false;
+        }
+
+        // Check comment inclusion
+        if !self.include_comments
+            && block.block_type == crate::core::token::SemanticBlockType::CommentBlock
+        {
+            return false;
+        }
+
+        // Check import inclusion
+        if !self.include_imports
+            && block.block_type == crate::core::token::SemanticBlockType::ImportGroup
+        {
+            return false;
+        }
+
+        true
+    }
+
+    /// Create a filter that only allows easy blocks
+    pub fn easy_only() -> Self {
+        Self {
+            allowed_difficulties: vec![BlockDifficulty::Easy],
+            ..Default::default()
+        }
+    }
+
+    /// Create a filter that excludes comments and imports
+    pub fn code_only() -> Self {
+        Self {
+            include_comments: false,
+            include_imports: false,
+            ..Default::default()
+        }
+    }
+
+    /// Create a filter with size constraints
+    pub fn with_size_range(min_size: usize, max_size: usize) -> Self {
+        Self {
+            min_size: Some(min_size),
+            max_size: Some(max_size),
+            ..Default::default()
+        }
+    }
+}
+
+/// Iterator state for tracking progress and history
+#[derive(Debug, Clone)]
+struct IteratorState {
+    /// Current iteration count
+    iteration_count: usize,
+    /// Blocks that have been seen before
+    seen_blocks: std::collections::HashSet<usize>,
+    /// Original order indices for shuffling
+    original_indices: Vec<usize>,
+    /// Current position in the iteration
+    current_position: usize,
+    /// Whether we've completed a full cycle
+    completed_cycle: bool,
+}
+
+impl IteratorState {
+    fn new(block_count: usize, shuffle: bool) -> Self {
+        let mut original_indices: Vec<usize> = (0..block_count).collect();
+
+        if shuffle {
+            use std::collections::hash_map::DefaultHasher;
+            use std::hash::{Hash, Hasher};
+
+            // Simple shuffle using block count as seed for deterministic results
+            let mut hasher = DefaultHasher::new();
+            block_count.hash(&mut hasher);
+            let seed = hasher.finish();
+
+            // Fisher-Yates shuffle
+            for i in (1..original_indices.len()).rev() {
+                let j = (seed as usize).wrapping_mul(i + 1) % (i + 1);
+                original_indices.swap(i, j);
+            }
+        }
+
+        Self {
+            iteration_count: 0,
+            seen_blocks: std::collections::HashSet::new(),
+            original_indices,
+            current_position: 0,
+            completed_cycle: false,
+        }
+    }
+
+    fn reset(&mut self, shuffle: bool) {
+        self.current_position = 0;
+        self.completed_cycle = false;
+
+        if shuffle {
+            // Re-shuffle for next cycle
+            use std::collections::hash_map::DefaultHasher;
+            use std::hash::{Hash, Hasher};
+
+            let mut hasher = DefaultHasher::new();
+            (self.iteration_count, self.original_indices.len()).hash(&mut hasher);
+            let seed = hasher.finish();
+
+            for i in (1..self.original_indices.len()).rev() {
+                let j = (seed as usize).wrapping_mul(i + 1) % (i + 1);
+                self.original_indices.swap(i, j);
+            }
+        }
+    }
+}
+
+/// Dictionary iterator for traversing semantic blocks
+pub struct DictionaryIterator {
+    /// Available blocks for iteration
+    blocks: Vec<SemanticBlock>,
+    /// Iterator configuration
+    config: IteratorConfig,
+    /// Current iterator state
+    state: IteratorState,
+}
+
+impl DictionaryIterator {
+    /// Create a new dictionary iterator
+    pub fn new(blocks: Vec<SemanticBlock>, config: IteratorConfig) -> Self {
+        // Filter blocks according to configuration
+        let filtered_blocks: Vec<SemanticBlock> = blocks
+            .into_iter()
+            .filter(|block| config.filter.passes(block, config.target_difficulty))
+            .collect();
+
+        let state = IteratorState::new(filtered_blocks.len(), config.shuffle);
+
+        Self {
+            blocks: filtered_blocks,
+            config,
+            state,
+        }
+    }
+
+    /// Get the total number of available blocks
+    pub fn total_blocks(&self) -> usize {
+        self.blocks.len()
+    }
+
+    /// Get the current iteration count
+    pub fn iteration_count(&self) -> usize {
+        self.state.iteration_count
+    }
+
+    /// Check if we've seen all blocks at least once
+    pub fn completed_full_cycle(&self) -> bool {
+        self.state.completed_cycle
+    }
+
+    /// Get progress percentage (0.0 to 100.0)
+    pub fn progress_percentage(&self) -> f64 {
+        if self.blocks.is_empty() {
+            return 100.0;
+        }
+
+        let seen_count = self.state.seen_blocks.len();
+        (seen_count as f64 / self.blocks.len() as f64) * 100.0
+    }
+
+    /// Reset the iterator to start from beginning
+    pub fn reset(&mut self) {
+        self.state.reset(self.config.shuffle);
+        self.state.iteration_count = 0;
+        self.state.seen_blocks.clear();
+    }
+
+    /// Skip to next unseen block (if available)
+    pub fn skip_to_unseen(&mut self) -> Option<SemanticBlock> {
+        if !self.config.prioritize_unseen {
+            return self.next();
+        }
+
+        // Find next unseen block
+        let start_pos = self.state.current_position;
+
+        for _ in 0..self.blocks.len() {
+            if let Some(block) = self.next() {
+                let current_index = self.state.original_indices[self.state.current_position - 1];
+                if !self.state.seen_blocks.contains(&current_index) {
+                    return Some(block);
+                }
+            } else {
+                break;
+            }
+        }
+
+        // No unseen blocks found, return to original position
+        self.state.current_position = start_pos;
+        self.next()
+    }
+
+    /// Get statistics about iterator usage
+    pub fn stats(&self) -> IteratorStats {
+        IteratorStats {
+            total_blocks: self.blocks.len(),
+            seen_blocks: self.state.seen_blocks.len(),
+            iteration_count: self.state.iteration_count,
+            completed_cycles: if self.state.completed_cycle { 1 } else { 0 },
+            current_position: self.state.current_position,
+        }
+    }
+
+    /// Peek at the next block without advancing the iterator
+    pub fn peek(&self) -> Option<&SemanticBlock> {
+        if self.state.current_position >= self.state.original_indices.len() {
+            return None;
+        }
+
+        let index = self.state.original_indices[self.state.current_position];
+        self.blocks.get(index)
+    }
+
+    /// Check if iteration should continue based on configuration
+    fn should_continue(&self) -> bool {
+        // Check max iterations limit
+        if let Some(max_iter) = self.config.max_iterations {
+            if self.state.iteration_count >= max_iter {
+                return false;
+            }
+        }
+
+        // If we don't repeat and completed a cycle, stop
+        if !self.config.repeat && self.state.completed_cycle {
+            return false;
+        }
+
+        // If we have no blocks, stop
+        if self.blocks.is_empty() {
+            return false;
+        }
+
+        true
+    }
+}
+
+impl Iterator for DictionaryIterator {
+    type Item = SemanticBlock;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if !self.should_continue() {
+            return None;
+        }
+
+        // Check if we need to reset for repeat mode
+        if self.state.current_position >= self.state.original_indices.len() {
+            if self.config.repeat {
+                self.state.reset(self.config.shuffle);
+                self.state.completed_cycle = true;
+            } else {
+                return None;
+            }
+        }
+
+        // Get current block
+        let index = self.state.original_indices[self.state.current_position];
+        let block = self.blocks.get(index).cloned()?;
+
+        // Update state
+        self.state.seen_blocks.insert(index);
+        self.state.current_position += 1;
+        self.state.iteration_count += 1;
+
+        // Check if we completed the first cycle
+        if !self.state.completed_cycle && self.state.seen_blocks.len() == self.blocks.len() {
+            self.state.completed_cycle = true;
+        }
+
+        Some(block)
+    }
+}
+
+/// Statistics about iterator usage
+#[derive(Debug, Clone)]
+pub struct IteratorStats {
+    /// Total number of blocks available
+    pub total_blocks: usize,
+    /// Number of unique blocks seen
+    pub seen_blocks: usize,
+    /// Total iteration count
+    pub iteration_count: usize,
+    /// Number of completed cycles
+    pub completed_cycles: usize,
+    /// Current position in iteration
+    pub current_position: usize,
+}
+
+impl IteratorStats {
+    /// Get percentage of blocks seen at least once
+    pub fn coverage_percentage(&self) -> f64 {
+        if self.total_blocks == 0 {
+            return 100.0;
+        }
+        (self.seen_blocks as f64 / self.total_blocks as f64) * 100.0
+    }
+
+    /// Check if all blocks have been seen
+    pub fn is_complete_coverage(&self) -> bool {
+        self.seen_blocks >= self.total_blocks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::token::SemanticBlockType;
+    use crate::core::{Language, Token, TokenType};
+
+    fn create_test_block(content: &str, difficulty: BlockDifficulty) -> SemanticBlock {
+        let token = Token::new(
+            content.to_string(),
+            TokenType::Identifier,
+            1,
+            0,
+            Language::Rust,
+        );
+
+        SemanticBlock::new(vec![token], SemanticBlockType::Expression, difficulty)
+    }
+
+    #[test]
+    fn test_iterator_creation() {
+        let blocks = vec![
+            create_test_block("test1_block", BlockDifficulty::Easy),
+            create_test_block("test2_block", BlockDifficulty::Medium),
+        ];
+
+        let mut config = IteratorConfig::default();
+        config.filter.min_size = Some(1); // Allow smaller blocks for testing
+        let iterator = DictionaryIterator::new(blocks, config);
+
+        assert_eq!(iterator.total_blocks(), 2);
+        assert_eq!(iterator.iteration_count(), 0);
+    }
+
+    #[test]
+    fn test_basic_iteration() {
+        let blocks = vec![
+            create_test_block("test1_block", BlockDifficulty::Easy),
+            create_test_block("test2_block", BlockDifficulty::Easy),
+        ];
+
+        let mut config = IteratorConfig {
+            shuffle: false,
+            repeat: false,
+            ..Default::default()
+        };
+        config.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let mut iterator = DictionaryIterator::new(blocks, config);
+
+        let first = iterator.next();
+        assert!(first.is_some());
+        assert_eq!(iterator.iteration_count(), 1);
+
+        let second = iterator.next();
+        assert!(second.is_some());
+        assert_eq!(iterator.iteration_count(), 2);
+
+        let third = iterator.next();
+        assert!(third.is_none());
+    }
+
+    #[test]
+    fn test_repeat_mode() {
+        let blocks = vec![create_test_block("test_block", BlockDifficulty::Easy)];
+
+        let mut config = IteratorConfig {
+            shuffle: false,
+            repeat: true,
+            max_iterations: Some(3),
+            ..Default::default()
+        };
+        config.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let mut iterator = DictionaryIterator::new(blocks, config);
+
+        // Should repeat the same block 3 times
+        for i in 1..=3 {
+            let block = iterator.next();
+            assert!(block.is_some());
+            assert_eq!(iterator.iteration_count(), i);
+        }
+
+        // Should stop after max iterations
+        let fourth = iterator.next();
+        assert!(fourth.is_none());
+    }
+
+    #[test]
+    fn test_block_filtering() {
+        let blocks = vec![
+            create_test_block("short_block", BlockDifficulty::Easy),
+            create_test_block(
+                "this_is_a_very_long_block_that_should_be_filtered_out",
+                BlockDifficulty::Hard,
+            ),
+        ];
+
+        let filter = BlockFilter {
+            max_size: Some(15),
+            min_size: Some(1), // Allow smaller blocks for testing
+            allowed_difficulties: vec![BlockDifficulty::Easy],
+            ..Default::default()
+        };
+
+        let config = IteratorConfig {
+            filter,
+            ..Default::default()
+        };
+
+        let iterator = DictionaryIterator::new(blocks, config);
+
+        // Should only have the short, easy block
+        assert_eq!(iterator.total_blocks(), 1);
+    }
+}
