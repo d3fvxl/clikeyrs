@@ -1,7 +1,6 @@
 //! Dictionary module for managing and iterating over semantic blocks
 
-use crate::core::token::BlockDifficulty;
-use crate::core::{Difficulty, Language, SemanticBlock};
+use crate::core::{Language, SemanticBlock};
 use crate::parsers::ParseResult;
 use crate::Result;
 
@@ -27,21 +26,21 @@ pub struct Dictionary {
 pub struct DictionaryMetadata {
     /// Total number of blocks
     pub total_blocks: usize,
-    /// Number of blocks by difficulty
-    pub difficulty_distribution: DifficultyDistribution,
+    /// Number of blocks by type
+    pub block_type_distribution: BlockTypeDistribution,
     /// Average block size in characters
     pub average_block_size: usize,
     /// Source information (file paths, etc.)
     pub sources: Vec<String>,
 }
 
-/// Distribution of blocks by difficulty level
+/// Distribution of blocks by type
 #[derive(Debug, Clone, Default)]
-pub struct DifficultyDistribution {
-    pub easy: usize,
-    pub medium: usize,
-    pub hard: usize,
-    pub expert: usize,
+pub struct BlockTypeDistribution {
+    pub functions: usize,
+    pub types: usize,
+    pub expressions: usize,
+    pub other: usize,
 }
 
 impl Dictionary {
@@ -112,11 +111,14 @@ impl Dictionary {
         &self.metadata
     }
 
-    /// Filter blocks by difficulty
-    pub fn filter_by_difficulty(&self, target_difficulty: Difficulty) -> Vec<&SemanticBlock> {
+    /// Filter blocks by size range
+    pub fn filter_by_size_range(&self, min_size: usize, max_size: usize) -> Vec<&SemanticBlock> {
         self.blocks
             .iter()
-            .filter(|block| block.is_suitable_for_difficulty(target_difficulty))
+            .filter(|block| {
+                let size = block.char_count();
+                size >= min_size && size <= max_size
+            })
             .collect()
     }
 
@@ -131,11 +133,11 @@ impl Dictionary {
             .collect()
     }
 
-    /// Get blocks with specific block difficulty
-    pub fn blocks_with_difficulty(&self, difficulty: BlockDifficulty) -> Vec<&SemanticBlock> {
+    /// Get blocks with specific block type
+    pub fn blocks_with_type(&self, block_type: crate::core::token::SemanticBlockType) -> Vec<&SemanticBlock> {
         self.blocks
             .iter()
-            .filter(|block| block.difficulty == difficulty)
+            .filter(|block| block.block_type == block_type)
             .collect()
     }
 
@@ -158,9 +160,6 @@ impl Dictionary {
     /// Apply session configuration filters to get appropriate blocks
     fn apply_session_filters(&self, config: &SessionConfig) -> Vec<SemanticBlock> {
         let mut filtered = self.blocks.clone();
-
-        // Filter by difficulty
-        filtered.retain(|block| block.is_suitable_for_difficulty(config.target_difficulty));
 
         // Filter by size
         if let Some(max_size) = config.max_block_size {
@@ -212,7 +211,7 @@ impl Dictionary {
             total_characters: total_chars,
             average_block_size: avg_block_size,
             language: self.language,
-            difficulty_distribution: self.metadata.difficulty_distribution.clone(),
+            block_type_distribution: self.metadata.block_type_distribution.clone(),
         }
     }
 
@@ -240,17 +239,17 @@ impl DictionaryMetadata {
     fn from_blocks(blocks: &[SemanticBlock], sources: Vec<String>) -> Self {
         let total_blocks = blocks.len();
 
-        let mut difficulty_distribution = DifficultyDistribution::default();
+        let mut block_type_distribution = BlockTypeDistribution::default();
         let mut total_chars = 0;
 
         for block in blocks {
             total_chars += block.char_count();
 
-            match block.difficulty {
-                BlockDifficulty::Easy => difficulty_distribution.easy += 1,
-                BlockDifficulty::Medium => difficulty_distribution.medium += 1,
-                BlockDifficulty::Hard => difficulty_distribution.hard += 1,
-                BlockDifficulty::Expert => difficulty_distribution.expert += 1,
+            match block.block_type {
+                crate::core::token::SemanticBlockType::FunctionDefinition => block_type_distribution.functions += 1,
+                crate::core::token::SemanticBlockType::TypeDefinition => block_type_distribution.types += 1,
+                crate::core::token::SemanticBlockType::Expression => block_type_distribution.expressions += 1,
+                _ => block_type_distribution.other += 1,
             }
         }
 
@@ -262,7 +261,7 @@ impl DictionaryMetadata {
 
         Self {
             total_blocks,
-            difficulty_distribution,
+            block_type_distribution,
             average_block_size,
             sources,
         }
@@ -276,7 +275,7 @@ pub struct DictionaryStats {
     pub total_characters: usize,
     pub average_block_size: usize,
     pub language: Language,
-    pub difficulty_distribution: DifficultyDistribution,
+    pub block_type_distribution: BlockTypeDistribution,
 }
 
 impl DictionaryStats {
@@ -287,24 +286,18 @@ impl DictionaryStats {
     }
 
     /// Check if the dictionary has enough content for training
-    pub fn has_sufficient_content(&self, target_difficulty: Difficulty) -> bool {
-        let min_blocks = match target_difficulty {
-            Difficulty::Beginner => 10,
-            Difficulty::Intermediate => 20,
-            Difficulty::Advanced => 30,
-        };
-
-        self.total_blocks >= min_blocks && self.total_characters >= 500
+    pub fn has_sufficient_content(&self) -> bool {
+        self.total_blocks >= 10 && self.total_characters >= 200
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::token::{BlockDifficulty, SemanticBlockType};
+    use crate::core::token::SemanticBlockType;
     use crate::core::{Token, TokenType};
 
-    fn create_test_block(content: &str, difficulty: BlockDifficulty) -> SemanticBlock {
+    fn create_test_block(content: &str) -> SemanticBlock {
         let token = Token::new(
             content.to_string(),
             TokenType::Identifier,
@@ -313,14 +306,14 @@ mod tests {
             Language::Rust,
         );
 
-        SemanticBlock::new(vec![token], SemanticBlockType::Expression, difficulty)
+        SemanticBlock::new(vec![token], SemanticBlockType::Expression)
     }
 
     #[test]
     fn test_dictionary_creation() {
         let blocks = vec![
-            create_test_block("easy_block", BlockDifficulty::Easy),
-            create_test_block("medium_block_with_more_content", BlockDifficulty::Medium),
+            create_test_block("easy_block"),
+            create_test_block("medium_block_with_more_content"),
         ];
 
         let parse_result = ParseResult {
@@ -338,13 +331,10 @@ mod tests {
     }
 
     #[test]
-    fn test_difficulty_filtering() {
+    fn test_size_filtering() {
         let blocks = vec![
-            create_test_block("easy", BlockDifficulty::Easy),
-            create_test_block(
-                "hard_block_with_complex_content_that_should_be_filtered",
-                BlockDifficulty::Hard,
-            ),
+            create_test_block("short"),
+            create_test_block("this_is_a_very_long_block_that_should_be_filtered_out_when_using_size_constraints"),
         ];
 
         let parse_result = ParseResult {
@@ -355,17 +345,17 @@ mod tests {
         };
 
         let dictionary = Dictionary::from_parse_result(parse_result, "test.rs".to_string());
-        let beginner_blocks = dictionary.filter_by_difficulty(Difficulty::Beginner);
+        let small_blocks = dictionary.filter_by_size_range(1, 20);
 
-        // Only easy blocks should be suitable for beginners with short content
-        assert!(beginner_blocks.len() >= 1);
+        // Only short blocks should pass the size filter
+        assert!(small_blocks.len() >= 1);
     }
 
     #[test]
     fn test_dictionary_stats() {
         let blocks = vec![
-            create_test_block("short", BlockDifficulty::Easy),
-            create_test_block("longer_content", BlockDifficulty::Medium),
+            create_test_block("short"),
+            create_test_block("longer_content"),
         ];
 
         let parse_result = ParseResult {

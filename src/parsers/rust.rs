@@ -1,6 +1,6 @@
 //! Rust language parser for extracting semantic blocks
 
-use crate::core::token::{BlockDifficulty, SemanticBlockType};
+use crate::core::token::SemanticBlockType;
 use crate::core::{Language, SemanticBlock, Token, TokenType};
 use crate::parsers::traits::{
     colors, HighlightStyle, LanguageParser, ParseConfig, ParseResult, ParseStats, SyntaxHighlighter,
@@ -184,58 +184,7 @@ impl RustParser {
         }
     }
 
-    /// Determine the difficulty of a block based on its content
-    fn assess_block_difficulty(&self, tokens: &[Token]) -> BlockDifficulty {
-        let content_indicators = tokens
-            .iter()
-            .map(|t| t.content.as_str())
-            .collect::<Vec<_>>();
-        let total_chars: usize = tokens.iter().map(|t| t.len()).sum();
 
-        // Check for advanced features
-        let has_advanced_features = content_indicators.iter().any(|&content| {
-            matches!(
-                content,
-                "unsafe"
-                    | "async"
-                    | "await"
-                    | "dyn"
-                    | "impl"
-                    | "trait"
-                    | "where"
-                    | "move"
-                    | "'static"
-                    | "Box"
-                    | "Rc"
-                    | "Arc"
-            )
-        });
-
-        let has_complex_generics = content_indicators
-            .iter()
-            .any(|&content| content.contains('<') && content.contains('>'));
-
-        let has_lifetimes = content_indicators
-            .iter()
-            .any(|&content| content.starts_with('\'') && content.len() > 1);
-
-        // Assess difficulty
-        match (
-            total_chars,
-            has_advanced_features,
-            has_complex_generics,
-            has_lifetimes,
-        ) {
-            (chars, true, _, _) if chars > 100 => BlockDifficulty::Expert,
-            (chars, _, true, true) if chars > 80 => BlockDifficulty::Expert,
-            (chars, true, _, _) if chars > 50 => BlockDifficulty::Hard,
-            (chars, _, true, _) if chars > 60 => BlockDifficulty::Hard,
-            (chars, _, _, true) if chars > 40 => BlockDifficulty::Hard,
-            (chars, _, _, _) if chars > 80 => BlockDifficulty::Medium,
-            (chars, _, _, _) if chars > 30 => BlockDifficulty::Medium,
-            _ => BlockDifficulty::Easy,
-        }
-    }
 }
 
 impl LanguageParser for RustParser {
@@ -341,8 +290,7 @@ impl LanguageParser for RustParser {
             };
 
             if !block_tokens.is_empty() {
-                let difficulty = self.assess_block_difficulty(&block_tokens);
-                let block = SemanticBlock::new(block_tokens.clone(), block_type, difficulty);
+                let block = SemanticBlock::new(block_tokens.clone(), block_type);
 
                 // Split block if too large
                 if block.char_count() > config.max_block_size {

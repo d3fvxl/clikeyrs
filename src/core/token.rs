@@ -136,8 +136,6 @@ pub struct SemanticBlock {
     pub start_line: usize,
     /// Ending line number (1-based)
     pub end_line: usize,
-    /// Difficulty level estimate for typing this block
-    pub difficulty: BlockDifficulty,
     /// Optional description explaining what this block does
     pub description: Option<String>,
 }
@@ -163,21 +161,13 @@ pub enum SemanticBlockType {
     Module,
 }
 
-/// Difficulty assessment for a semantic block
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum BlockDifficulty {
-    Easy,   // Short, simple constructs
-    Medium, // Moderate complexity, common patterns
-    Hard,   // Complex syntax, long constructs
-    Expert, // Very complex, advanced language features
-}
+
 
 impl SemanticBlock {
     /// Create a new semantic block
     pub fn new(
         tokens: Vec<Token>,
         block_type: SemanticBlockType,
-        difficulty: BlockDifficulty,
     ) -> Self {
         let start_line = tokens.first().map(|t| t.line_number).unwrap_or(0);
         let end_line = tokens.last().map(|t| t.line_number).unwrap_or(0);
@@ -187,7 +177,6 @@ impl SemanticBlock {
             block_type,
             start_line,
             end_line,
-            difficulty,
             description: None,
         }
     }
@@ -196,11 +185,41 @@ impl SemanticBlock {
     pub fn with_description(
         tokens: Vec<Token>,
         block_type: SemanticBlockType,
-        difficulty: BlockDifficulty,
         description: String,
     ) -> Self {
-        let mut block = Self::new(tokens, block_type, difficulty);
+        let mut block = Self::new(tokens, block_type);
         block.description = Some(description);
+        block
+    }
+
+    /// Create a semantic block with original text content
+    pub fn with_original_text(
+        tokens: Vec<Token>,
+        block_type: SemanticBlockType,
+        original_text: String,
+    ) -> Self {
+        let start_line = tokens.first().map(|t| t.line_number).unwrap_or(1);
+        let end_line = tokens.last().map(|t| t.line_number).unwrap_or(1);
+
+        let mut block = Self {
+            tokens,
+            block_type,
+            start_line,
+            end_line,
+            description: None,
+        };
+
+        // If tokens are empty but we have original text, create a single token
+        if block.tokens.is_empty() && !original_text.is_empty() {
+            block.tokens = vec![Token::new(
+                original_text,
+                TokenType::Identifier,
+                start_line,
+                0,
+                Language::Rust, // Default language, should be updated by caller if needed
+            )];
+        }
+
         block
     }
 
@@ -227,21 +246,7 @@ impl SemanticBlock {
             .join("")
     }
 
-    /// Check if this block is suitable for the given difficulty level
-    pub fn is_suitable_for_difficulty(&self, target_difficulty: crate::core::Difficulty) -> bool {
-        let max_size = target_difficulty.max_chunk_size();
-        let char_count = self.char_count();
 
-        match (self.difficulty, target_difficulty) {
-            (BlockDifficulty::Easy, _) => char_count <= max_size,
-            (BlockDifficulty::Medium, crate::core::Difficulty::Beginner) => false,
-            (BlockDifficulty::Medium, _) => char_count <= max_size,
-            (BlockDifficulty::Hard, crate::core::Difficulty::Advanced) => char_count <= max_size,
-            (BlockDifficulty::Hard, _) => false,
-            (BlockDifficulty::Expert, crate::core::Difficulty::Advanced) => char_count <= max_size,
-            (BlockDifficulty::Expert, _) => false,
-        }
-    }
 
     /// Split this block into smaller chunks if it's too long
     pub fn split_into_chunks(&self, max_size: usize) -> Vec<SemanticBlock> {
@@ -261,7 +266,6 @@ impl SemanticBlock {
                 let chunk = SemanticBlock::new(
                     current_tokens,
                     SemanticBlockType::Expression, // Chunks are treated as expressions
-                    self.difficulty,
                 );
                 chunks.push(chunk);
 
@@ -279,7 +283,6 @@ impl SemanticBlock {
             let chunk = SemanticBlock::new(
                 current_tokens,
                 SemanticBlockType::Expression,
-                self.difficulty,
             );
             chunks.push(chunk);
         }
@@ -299,18 +302,6 @@ impl fmt::Display for SemanticBlockType {
             SemanticBlockType::CommentBlock => "Comment Block",
             SemanticBlockType::Expression => "Expression",
             SemanticBlockType::Module => "Module",
-        };
-        write!(f, "{}", name)
-    }
-}
-
-impl fmt::Display for BlockDifficulty {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let name = match self {
-            BlockDifficulty::Easy => "Easy",
-            BlockDifficulty::Medium => "Medium",
-            BlockDifficulty::Hard => "Hard",
-            BlockDifficulty::Expert => "Expert",
         };
         write!(f, "{}", name)
     }

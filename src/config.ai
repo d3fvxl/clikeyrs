@@ -1,7 +1,7 @@
 # Config Module
 
 ## Purpose
-Centralized configuration management for application settings, UI preferences, parsing options, and file handling. Provides type-safe configuration with validation and difficulty-based defaults.
+Centralized configuration management for application settings, UI preferences, parsing options, and file handling. Provides type-safe configuration with validation and size-based defaults.
 
 ## Key Components
 
@@ -23,8 +23,8 @@ Centralized configuration management for application settings, UI preferences, p
 - Default implementations for each configuration level
 - Builder patterns for convenient configuration creation
 
-### Difficulty-Based Defaults
-- `Config::beginner()`: Simplified settings for new users
+### Size-Based Defaults
+- `Config::beginner()`: Smaller blocks and simplified settings for new users
 - `Config::intermediate()`: Balanced default configuration
 - `Config::advanced()`: Full feature set with complex blocks
 
@@ -43,7 +43,7 @@ Centralized configuration management for application settings, UI preferences, p
 
 ### Parsing Behavior
 - Language support and file extension mapping
-- Block size constraints and difficulty thresholds
+- Block size constraints and filtering thresholds
 - Content inclusion filters (comments, imports)
 - Token description extraction settings
 
@@ -56,5 +56,5 @@ Centralized configuration management for application settings, UI preferences, p
 ## Usage Patterns
 - Load default configuration and customize specific aspects
 - Validate configuration before use to catch errors early
-- Use difficulty presets as starting points for customization
+- Use size-based presets as starting points for customization
 - Configuration drives parser behavior and UI appearance

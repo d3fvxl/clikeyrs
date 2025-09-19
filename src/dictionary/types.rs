@@ -1,14 +1,12 @@
 //! Types for training sessions and session management
 
-use crate::core::{Difficulty, SemanticBlock, Statistics, TrainingResult};
+use crate::core::{SemanticBlock, Statistics, TrainingResult};
 use crate::dictionary::iterator::{DictionaryIterator, IteratorConfig};
 use std::time::{Duration, Instant};
 
 /// Configuration for a training session
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
-    /// Target difficulty level for the session
-    pub target_difficulty: Difficulty,
     /// Maximum duration for the session (None for unlimited)
     pub max_duration: Option<Duration>,
     /// Maximum number of blocks to practice (None for unlimited)
@@ -34,7 +32,6 @@ pub struct SessionConfig {
 impl Default for SessionConfig {
     fn default() -> Self {
         Self {
-            target_difficulty: Difficulty::Intermediate,
             max_duration: None,
             block_limit: None,
             min_block_size: Some(10),
@@ -50,10 +47,9 @@ impl Default for SessionConfig {
 }
 
 impl SessionConfig {
-    /// Create a beginner session configuration
+    /// Create a beginner session configuration (smaller blocks, easier targets)
     pub fn beginner() -> Self {
         Self {
-            target_difficulty: Difficulty::Beginner,
             max_block_size: Some(50),
             target_accuracy: 85.0,
             target_wpm: 20.0,
@@ -64,7 +60,6 @@ impl SessionConfig {
     /// Create an intermediate session configuration
     pub fn intermediate() -> Self {
         Self {
-            target_difficulty: Difficulty::Intermediate,
             max_block_size: Some(100),
             target_accuracy: 90.0,
             target_wpm: 30.0,
@@ -72,10 +67,9 @@ impl SessionConfig {
         }
     }
 
-    /// Create an advanced session configuration
+    /// Create an advanced session configuration (larger blocks, higher targets)
     pub fn advanced() -> Self {
         Self {
-            target_difficulty: Difficulty::Advanced,
             max_block_size: Some(200),
             target_accuracy: 95.0,
             target_wpm: 40.0,
@@ -115,7 +109,6 @@ impl SessionConfig {
         };
 
         IteratorConfig {
-            target_difficulty: self.target_difficulty,
             shuffle: self.shuffle_blocks,
             repeat: self.repeat_blocks,
             max_iterations: self.block_limit,
@@ -559,7 +552,7 @@ impl std::error::Error for SessionError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::token::{BlockDifficulty, SemanticBlockType};
+    use crate::core::token::SemanticBlockType;
     use crate::core::{Language, Token, TokenType};
 
     fn create_test_block(content: &str) -> SemanticBlock {
@@ -574,7 +567,6 @@ mod tests {
         SemanticBlock::new(
             vec![token],
             SemanticBlockType::Expression,
-            BlockDifficulty::Easy,
         )
     }
 

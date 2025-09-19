@@ -7,14 +7,14 @@ A terminal-based typing trainer that parses programming language files, extracts
 
 ### Data Flow
 1. **Parse** source files into semantic blocks (functions, types, expressions)
-2. **Dictionary** manages and filters blocks by difficulty/preferences
+2. **Dictionary** manages and filters blocks by size/type preferences
 3. **Iterator** provides configurable traversal with shuffling/repetition
 4. **UI** displays blocks and tracks typing performance (terminal-based)
 
 ### Key Components
 - **Parsers**: Language-specific tokenization and semantic analysis
 - **Dictionary**: Block collection, filtering, and session management
-- **Core**: Shared types (tokens, statistics, difficulty levels)
+- **Core**: Shared types (tokens, statistics)
 - **UI**: Terminal interface for typing practice (stub implementation)
 - **Config**: Application settings and preferences
 

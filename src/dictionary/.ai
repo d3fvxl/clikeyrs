@@ -12,14 +12,14 @@ Manages collections of semantic blocks and orchestrates training sessions. Provi
 
 ### Data Flow
 1. **Dictionary Creation**: Load parsed blocks with metadata
-2. **Session Configuration**: Set difficulty, filters, and preferences
+2. **Session Configuration**: Set size/type filters and preferences
 3. **Block Selection**: Apply filters and create iterator
 4. **Training Execution**: Manage session state and progress
 
 ## Key Patterns
 
 ### Iterator Design
-- **Configurable Filtering**: Size, difficulty, type-based block selection
+- **Configurable Filtering**: Size and type-based block selection
 - **Shuffling Strategy**: Deterministic randomization with repeat capability
 - **Progress Tracking**: Coverage percentage and iteration counting
 - **Memory Efficiency**: Cloned blocks for iterator ownership
@@ -31,7 +31,7 @@ Manages collections of semantic blocks and orchestrates training sessions. Provi
 - **Result Classification**: Automatic success/failure determination
 
 ### Configuration System
-- **Difficulty Scaling**: Block size and complexity thresholds
+- **Size-Based Filtering**: Block size thresholds and constraints
 - **Content Filtering**: Include/exclude comments, imports, specific types
 - **Session Limits**: Time bounds and block count restrictions
 
@@ -39,7 +39,7 @@ Manages collections of semantic blocks and orchestrates training sessions. Provi
 
 ### Dictionary
 - Stores semantic blocks with language and metadata
-- Provides filtered views based on difficulty and preferences
+- Provides filtered views based on size and type preferences
 - Supports merging multiple source files
 
 ### Iterator

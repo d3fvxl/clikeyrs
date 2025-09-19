@@ -50,31 +50,3 @@ impl Language {
         }
     }
 }
-
-/// Difficulty level for training sessions
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Difficulty {
-    Beginner,
-    Intermediate,
-    Advanced,
-}
-
-impl Difficulty {
-    /// Get maximum chunk size for this difficulty
-    pub fn max_chunk_size(&self) -> usize {
-        match self {
-            Difficulty::Beginner => 20,
-            Difficulty::Intermediate => 40,
-            Difficulty::Advanced => 80,
-        }
-    }
-
-    /// Get minimum accuracy threshold for this difficulty
-    pub fn accuracy_threshold(&self) -> f64 {
-        match self {
-            Difficulty::Beginner => 85.0,
-            Difficulty::Intermediate => 90.0,
-            Difficulty::Advanced => 95.0,
-        }
-    }
-}

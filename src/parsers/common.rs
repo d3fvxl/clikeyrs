@@ -1,6 +1,6 @@
 //! Common parser implementation for languages without specific parsers
 
-use crate::core::token::{BlockDifficulty, SemanticBlockType};
+use crate::core::token::SemanticBlockType;
 use crate::core::{Language, SemanticBlock, Token, TokenType};
 use crate::parsers::traits::{
     colors, HighlightStyle, LanguageParser, ParseConfig, ParseResult, ParseStats, SyntaxHighlighter,
@@ -153,36 +153,7 @@ impl CommonParser {
         (tokens, end)
     }
 
-    /// Assess difficulty based on common complexity indicators
-    fn assess_difficulty(&self, tokens: &[Token]) -> BlockDifficulty {
-        let total_chars: usize = tokens.iter().map(|t| t.len()).sum();
-        let has_complex_operators = tokens.iter().any(|t| {
-            matches!(t.token_type, TokenType::Operator)
-                && (t.content.len() > 1 || t.content.contains("=>") || t.content.contains("->"))
-        });
 
-        let identifier_count = tokens
-            .iter()
-            .filter(|t| t.token_type == TokenType::Identifier)
-            .count();
-        let operator_count = tokens
-            .iter()
-            .filter(|t| t.token_type == TokenType::Operator)
-            .count();
-
-        // Simple heuristic for complexity
-        let complexity_score = total_chars
-            + (identifier_count * 2)
-            + (operator_count * 3)
-            + if has_complex_operators { 20 } else { 0 };
-
-        match complexity_score {
-            0..=30 => BlockDifficulty::Easy,
-            31..=80 => BlockDifficulty::Medium,
-            81..=150 => BlockDifficulty::Hard,
-            _ => BlockDifficulty::Expert,
-        }
-    }
 }
 
 impl LanguageParser for CommonParser {
@@ -285,8 +256,7 @@ impl LanguageParser for CommonParser {
             };
 
             if !block_tokens.is_empty() {
-                let difficulty = self.assess_difficulty(&block_tokens);
-                let block = SemanticBlock::new(block_tokens.clone(), block_type, difficulty);
+                let block = SemanticBlock::new(block_tokens.clone(), block_type);
 
                 if block.char_count() > config.max_block_size {
                     let chunks = block.split_into_chunks(config.max_block_size);
@@ -381,9 +351,8 @@ impl LanguageParser for CommonParser {
             let token_line = token.line_number;
             if token_line > last_line + 1 && !current_group.is_empty() {
                 // Gap detected, create a block
-                let difficulty = self.assess_difficulty(&current_group);
                 let block =
-                    SemanticBlock::new(current_group, SemanticBlockType::Expression, difficulty);
+                    SemanticBlock::new(current_group, SemanticBlockType::Expression);
                 blocks.push(block);
                 current_group = vec![token];
             } else {
@@ -394,9 +363,8 @@ impl LanguageParser for CommonParser {
 
         // Add final group
         if !current_group.is_empty() {
-            let difficulty = self.assess_difficulty(&current_group);
             let block =
-                SemanticBlock::new(current_group, SemanticBlockType::Expression, difficulty);
+                SemanticBlock::new(current_group, SemanticBlockType::Expression);
             blocks.push(block);
         }
 

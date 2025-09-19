@@ -4,7 +4,7 @@
 //! initializes the application, and starts the training session.
 
 use clikeyrs::{
-    core::Difficulty, dictionary::SessionConfig, parsers::ParseConfig, ui::Trainer, Config,
+    dictionary::SessionConfig, parsers::ParseConfig, ui::Trainer, Config,
     Dictionary, Result, TerminalTrainer,
 };
 use std::env;
@@ -16,8 +16,7 @@ use std::process;
 struct Args {
     /// Input file path
     file_path: String,
-    /// Difficulty level
-    difficulty: Difficulty,
+
     /// Debug mode
     debug: bool,
     /// Maximum session time in minutes
@@ -39,7 +38,7 @@ impl Args {
         }
 
         let mut file_path = None;
-        let mut difficulty = Difficulty::Intermediate;
+
         let mut debug = false;
         let mut max_time = None;
         let mut include_comments = true;
@@ -55,15 +54,7 @@ impl Args {
                 "--debug" | "-d" => {
                     debug = true;
                 }
-                "--difficulty" => {
-                    i += 1;
-                    if i >= args.len() {
-                        return Err(clikeyrs::Error::Config(
-                            "Missing difficulty value".to_string(),
-                        ));
-                    }
-                    difficulty = parse_difficulty(&args[i])?;
-                }
+
                 "--time" | "-t" => {
                     i += 1;
                     if i >= args.len() {
@@ -104,7 +95,6 @@ impl Args {
 
         Ok(Args {
             file_path,
-            difficulty,
             debug,
             max_time,
             include_comments,
@@ -113,17 +103,7 @@ impl Args {
     }
 }
 
-fn parse_difficulty(s: &str) -> Result<Difficulty> {
-    match s.to_lowercase().as_str() {
-        "beginner" | "easy" | "b" => Ok(Difficulty::Beginner),
-        "intermediate" | "medium" | "i" => Ok(Difficulty::Intermediate),
-        "advanced" | "hard" | "a" => Ok(Difficulty::Advanced),
-        _ => Err(clikeyrs::Error::Config(format!(
-            "Invalid difficulty: {}. Use beginner, intermediate, or advanced",
-            s
-        ))),
-    }
-}
+
 
 fn print_usage(program_name: &str) {
     println!("Usage: {} <file> [OPTIONS]", program_name);
@@ -143,15 +123,14 @@ fn print_help(program_name: &str) {
     println!("OPTIONS:");
     println!("    -h, --help              Show this help message");
     println!("    -d, --debug             Enable debug mode (show parsing details)");
-    println!("    --difficulty <LEVEL>    Set difficulty level [beginner|intermediate|advanced]");
-    println!("                           (default: intermediate)");
+
     println!("    -t, --time <MINUTES>    Set maximum session time in minutes");
     println!("    --no-comments           Exclude comment blocks from training");
     println!("    --include-imports       Include import/use statements in training");
     println!();
     println!("EXAMPLES:");
     println!("    {} src/main.rs", program_name);
-    println!("    {} script.py --difficulty beginner", program_name);
+    println!("    {} script.py --time 15", program_name);
     println!("    {} app.js --time 15 --no-comments", program_name);
     println!("    {} main.go --debug", program_name);
     println!();
@@ -179,11 +158,7 @@ fn main() {
     }
 
     // Create configuration
-    let config = match args.difficulty {
-        Difficulty::Beginner => Config::beginner(),
-        Difficulty::Intermediate => Config::default(),
-        Difficulty::Advanced => Config::advanced(),
-    };
+    let config = Config::default();
 
     // Validate configuration
     if let Err(e) = config.validate() {
@@ -195,11 +170,10 @@ fn main() {
     println!("📖 Parsing file: {}", args.file_path);
 
     let parse_config = ParseConfig {
-        difficulty: args.difficulty,
         include_comments: args.include_comments,
         include_imports: args.include_imports,
         extract_descriptions: !args.debug, // Less verbose in normal mode
-        ..ParseConfig::new(args.difficulty)
+        ..ParseConfig::new()
     };
 
     let parse_result = match clikeyrs::parsers::parse_file(&args.file_path, parse_config) {
@@ -220,22 +194,18 @@ fn main() {
 
     // Check if we have enough content
     let stats = dictionary.stats();
-    if !stats.has_sufficient_content(args.difficulty) {
+    if !stats.has_sufficient_content() {
         eprintln!("❌ Insufficient content for training.");
         eprintln!(
             "   Found {} blocks with {} characters.",
             stats.total_blocks, stats.total_characters
         );
-        eprintln!("   Try a different file or lower difficulty level.");
+        eprintln!("   Try a different file or add more content.");
         process::exit(1);
     }
 
     // Create session configuration
-    let session_config = match args.difficulty {
-        Difficulty::Beginner => SessionConfig::beginner(),
-        Difficulty::Intermediate => SessionConfig::intermediate(),
-        Difficulty::Advanced => SessionConfig::advanced(),
-    };
+    let session_config = SessionConfig::default();
 
     let session_config = if let Some(minutes) = args.max_time {
         session_config.with_duration(std::time::Duration::from_secs(minutes as u64 * 60))
@@ -274,11 +244,11 @@ fn print_debug_info(dictionary: &Dictionary) {
     println!("Total characters: {}", stats.total_characters);
     println!("Average block size: {}", stats.average_block_size);
 
-    println!("\nDifficulty distribution:");
-    println!("  Easy: {}", stats.difficulty_distribution.easy);
-    println!("  Medium: {}", stats.difficulty_distribution.medium);
-    println!("  Hard: {}", stats.difficulty_distribution.hard);
-    println!("  Expert: {}", stats.difficulty_distribution.expert);
+    println!("\nBlock type distribution:");
+    println!("  Functions: {}", stats.block_type_distribution.functions);
+    println!("  Types: {}", stats.block_type_distribution.types);
+    println!("  Expressions: {}", stats.block_type_distribution.expressions);
+    println!("  Other: {}", stats.block_type_distribution.other);
 
     println!("\nFirst 10 blocks:");
     for (i, block) in dictionary.blocks().iter().take(10).enumerate() {
@@ -286,7 +256,7 @@ fn print_debug_info(dictionary: &Dictionary) {
             "  {}. {} ({:?}, {} chars): {}",
             i + 1,
             block.block_type,
-            block.difficulty,
+            "Mixed",
             block.char_count(),
             truncate_string(&block.text_content(), 60)
         );
@@ -301,7 +271,7 @@ fn print_session_info(stats: &clikeyrs::dictionary::DictionaryStats, config: &Se
     println!("\n📊 Training Session Info");
     println!("═══════════════════════════════════");
     println!("Language: {}", stats.language.name());
-    println!("Difficulty: {:?}", config.target_difficulty);
+
     println!("Available blocks: {}", stats.total_blocks);
     println!(
         "Estimated time: {:.1} minutes",

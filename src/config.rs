@@ -1,14 +1,12 @@
 //! Configuration module for application settings
 
-use crate::core::{Difficulty, Language};
+use crate::core::Language;
 use std::path::PathBuf;
 use std::time::Duration;
 
 /// Main application configuration
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Default difficulty level for new sessions
-    pub default_difficulty: Difficulty,
     /// Default session duration (None for unlimited)
     pub default_session_duration: Option<Duration>,
     /// UI configuration
@@ -22,7 +20,6 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            default_difficulty: Difficulty::Intermediate,
             default_session_duration: Some(Duration::from_secs(10 * 60)), // 10 minutes
             ui: UiConfig::default(),
             parsing: ParsingConfig::default(),
@@ -179,18 +176,9 @@ impl Default for FileConfig {
 }
 
 impl Config {
-    /// Create a new configuration with custom difficulty
-    pub fn with_difficulty(difficulty: Difficulty) -> Self {
-        Self {
-            default_difficulty: difficulty,
-            ..Default::default()
-        }
-    }
-
     /// Create a beginner-friendly configuration
     pub fn beginner() -> Self {
         Self {
-            default_difficulty: Difficulty::Beginner,
             ui: UiConfig {
                 show_realtime_stats: true,
                 context_lines: 2,
@@ -209,7 +197,6 @@ impl Config {
     /// Create an advanced configuration
     pub fn advanced() -> Self {
         Self {
-            default_difficulty: Difficulty::Advanced,
             ui: UiConfig {
                 context_lines: 5,
                 show_line_numbers: true,
@@ -273,16 +260,11 @@ impl Config {
             .contains(&dir_name.to_lowercase())
     }
 
-    /// Get appropriate block size limits for the default difficulty
+    /// Get block size limits
     pub fn block_size_limits(&self) -> (usize, usize) {
         let base_min = self.parsing.default_min_block_size;
         let base_max = self.parsing.default_max_block_size;
-
-        match self.default_difficulty {
-            Difficulty::Beginner => (base_min, base_max.min(50)),
-            Difficulty::Intermediate => (base_min, base_max),
-            Difficulty::Advanced => (base_min, base_max * 2),
-        }
+        (base_min, base_max)
     }
 }
 
@@ -322,7 +304,6 @@ mod tests {
     #[test]
     fn test_default_config() {
         let config = Config::default();
-        assert_eq!(config.default_difficulty, Difficulty::Intermediate);
         assert!(config.ui.use_colors);
         assert!(config.parsing.include_comments);
         assert_eq!(config.files.max_file_size, 1024 * 1024);
@@ -369,12 +350,8 @@ mod tests {
 
     #[test]
     fn test_block_size_limits() {
-        let beginner_config = Config::beginner();
-        let (_min, max) = beginner_config.block_size_limits();
-        assert!(max <= 50);
-
-        let advanced_config = Config::advanced();
-        let (_min, max) = advanced_config.block_size_limits();
-        assert!(max > 100);
+        let config = Config::default();
+        let (min, max) = config.block_size_limits();
+        assert!(min <= max);
     }
 }

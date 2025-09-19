@@ -14,8 +14,7 @@ Converts source code files into structured semantic blocks for typing practice. 
 ### Parser Strategy
 1. **Tokenization**: Regex-based pattern matching for language constructs
 2. **Semantic Grouping**: Logical block formation (functions, types, imports)
-3. **Difficulty Assessment**: Algorithmic complexity scoring based on content
-4. **Block Optimization**: Size-based splitting and filtering
+3. **Block Optimization**: Size-based splitting and filtering
 
 ## Key Patterns
 
@@ -39,7 +38,7 @@ Converts source code files into structured semantic blocks for typing practice. 
 ### Rust Parser (Advanced)
 - Function/struct/enum/impl detection
 - Keyword recognition with comprehensive regex patterns
-- Rust-specific difficulty assessment (lifetimes, generics, unsafe)
+- Rust-specific syntax highlighting and tokenization
 
 ### Common Parser (Fallback)
 - Generic patterns work across C-family languages
@@ -50,4 +49,4 @@ Converts source code files into structured semantic blocks for typing practice. 
 1. Create new parser file implementing `LanguageParser`
 2. Add language variant to factory enum
 3. Define regex patterns for language-specific constructs
-4. Implement difficulty assessment for language features
+4. Implement syntax highlighting and tokenization rules

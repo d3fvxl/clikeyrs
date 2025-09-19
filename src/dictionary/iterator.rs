@@ -1,13 +1,11 @@
 //! Iterator implementation for traversing semantic blocks during training
 
-use crate::core::token::BlockDifficulty;
-use crate::core::{Difficulty, SemanticBlock};
+use crate::core::SemanticBlock;
 
 /// Configuration for dictionary iteration
 #[derive(Debug, Clone)]
 pub struct IteratorConfig {
-    /// Target difficulty level
-    pub target_difficulty: Difficulty,
+
     /// Whether to shuffle blocks randomly
     pub shuffle: bool,
     /// Whether to repeat blocks when iterator is exhausted
@@ -23,7 +21,6 @@ pub struct IteratorConfig {
 impl Default for IteratorConfig {
     fn default() -> Self {
         Self {
-            target_difficulty: Difficulty::Intermediate,
             shuffle: true,
             repeat: false,
             max_iterations: None,
@@ -34,26 +31,23 @@ impl Default for IteratorConfig {
 }
 
 impl IteratorConfig {
-    /// Create configuration for beginner level
+    /// Create configuration with smaller blocks (beginner-friendly)
     pub fn beginner() -> Self {
         Self {
-            target_difficulty: Difficulty::Beginner,
+            filter: BlockFilter::beginner(),
             ..Default::default()
         }
     }
 
-    /// Create configuration for intermediate level
+    /// Create configuration with medium blocks (intermediate)
     pub fn intermediate() -> Self {
-        Self {
-            target_difficulty: Difficulty::Intermediate,
-            ..Default::default()
-        }
+        Self::default()
     }
 
-    /// Create configuration for advanced level
+    /// Create configuration with larger blocks (advanced)
     pub fn advanced() -> Self {
         Self {
-            target_difficulty: Difficulty::Advanced,
+            filter: BlockFilter::advanced(),
             ..Default::default()
         }
     }
@@ -90,8 +84,7 @@ pub struct BlockFilter {
     pub min_size: Option<usize>,
     /// Maximum block size in characters
     pub max_size: Option<usize>,
-    /// Block difficulties to include
-    pub allowed_difficulties: Vec<BlockDifficulty>,
+
     /// Block types to exclude
     pub exclude_types: Vec<crate::core::token::SemanticBlockType>,
     /// Whether to include comment blocks
@@ -105,12 +98,7 @@ impl Default for BlockFilter {
         Self {
             min_size: Some(5),
             max_size: None,
-            allowed_difficulties: vec![
-                BlockDifficulty::Easy,
-                BlockDifficulty::Medium,
-                BlockDifficulty::Hard,
-                BlockDifficulty::Expert,
-            ],
+
             exclude_types: vec![],
             include_comments: true,
             include_imports: true,
@@ -120,12 +108,7 @@ impl Default for BlockFilter {
 
 impl BlockFilter {
     /// Check if a block passes this filter
-    pub fn passes(&self, block: &SemanticBlock, target_difficulty: Difficulty) -> bool {
-        // Check if block is suitable for target difficulty
-        if !block.is_suitable_for_difficulty(target_difficulty) {
-            return false;
-        }
-
+    pub fn passes(&self, block: &SemanticBlock) -> bool {
         // Check size constraints
         let char_count = block.char_count();
         if let Some(min_size) = self.min_size {
@@ -137,11 +120,6 @@ impl BlockFilter {
             if char_count > max_size {
                 return false;
             }
-        }
-
-        // Check difficulty allowlist
-        if !self.allowed_difficulties.contains(&block.difficulty) {
-            return false;
         }
 
         // Check excluded types
@@ -166,10 +144,22 @@ impl BlockFilter {
         true
     }
 
-    /// Create a filter that only allows easy blocks
-    pub fn easy_only() -> Self {
+    /// Create a filter for beginners (smaller blocks, no comments/imports)
+    pub fn beginner() -> Self {
         Self {
-            allowed_difficulties: vec![BlockDifficulty::Easy],
+            max_size: Some(50),
+            include_comments: false,
+            include_imports: false,
+            ..Default::default()
+        }
+    }
+
+    /// Create a filter for advanced users (larger blocks)
+    pub fn advanced() -> Self {
+        Self {
+            max_size: Some(200),
+            include_comments: true,
+            include_imports: true,
             ..Default::default()
         }
     }
@@ -274,7 +264,7 @@ impl DictionaryIterator {
         // Filter blocks according to configuration
         let filtered_blocks: Vec<SemanticBlock> = blocks
             .into_iter()
-            .filter(|block| config.filter.passes(block, config.target_difficulty))
+            .filter(|block| config.filter.passes(block))
             .collect();
 
         let state = IteratorState::new(filtered_blocks.len(), config.shuffle);
@@ -459,7 +449,7 @@ mod tests {
     use crate::core::token::SemanticBlockType;
     use crate::core::{Language, Token, TokenType};
 
-    fn create_test_block(content: &str, difficulty: BlockDifficulty) -> SemanticBlock {
+    fn create_test_block(content: &str) -> SemanticBlock {
         let token = Token::new(
             content.to_string(),
             TokenType::Identifier,
@@ -468,14 +458,14 @@ mod tests {
             Language::Rust,
         );
 
-        SemanticBlock::new(vec![token], SemanticBlockType::Expression, difficulty)
+        SemanticBlock::new(vec![token], SemanticBlockType::Expression)
     }
 
     #[test]
     fn test_iterator_creation() {
         let blocks = vec![
-            create_test_block("test1_block", BlockDifficulty::Easy),
-            create_test_block("test2_block", BlockDifficulty::Medium),
+            create_test_block("test1_block"),
+            create_test_block("test2_block"),
         ];
 
         let mut config = IteratorConfig::default();
@@ -489,8 +479,8 @@ mod tests {
     #[test]
     fn test_basic_iteration() {
         let blocks = vec![
-            create_test_block("test1_block", BlockDifficulty::Easy),
-            create_test_block("test2_block", BlockDifficulty::Easy),
+            create_test_block("test1_block"),
+            create_test_block("test2_block"),
         ];
 
         let mut config = IteratorConfig {
@@ -516,7 +506,7 @@ mod tests {
 
     #[test]
     fn test_repeat_mode() {
-        let blocks = vec![create_test_block("test_block", BlockDifficulty::Easy)];
+        let blocks = vec![create_test_block("test_block")];
 
         let mut config = IteratorConfig {
             shuffle: false,
@@ -543,17 +533,15 @@ mod tests {
     #[test]
     fn test_block_filtering() {
         let blocks = vec![
-            create_test_block("short_block", BlockDifficulty::Easy),
+            create_test_block("short_block"),
             create_test_block(
                 "this_is_a_very_long_block_that_should_be_filtered_out",
-                BlockDifficulty::Hard,
             ),
         ];
 
         let filter = BlockFilter {
             max_size: Some(15),
             min_size: Some(1), // Allow smaller blocks for testing
-            allowed_difficulties: vec![BlockDifficulty::Easy],
             ..Default::default()
         };
 

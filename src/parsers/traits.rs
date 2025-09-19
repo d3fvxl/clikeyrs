@@ -1,13 +1,11 @@
 //! Traits and configuration for language parsers
 
-use crate::core::{Difficulty, Language, SemanticBlock, Token};
+use crate::core::{Language, SemanticBlock, Token};
 use crate::Result;
 
 /// Configuration for parsing operations
 #[derive(Debug, Clone)]
 pub struct ParseConfig {
-    /// Target difficulty level for generated blocks
-    pub difficulty: Difficulty,
     /// Maximum size for individual semantic blocks
     pub max_block_size: usize,
     /// Whether to include comments in parsing
@@ -21,11 +19,10 @@ pub struct ParseConfig {
 }
 
 impl ParseConfig {
-    /// Create a new parse configuration with defaults for the given difficulty
-    pub fn new(difficulty: Difficulty) -> Self {
+    /// Create a new parse configuration with defaults
+    pub fn new() -> Self {
         Self {
-            difficulty,
-            max_block_size: difficulty.max_chunk_size(),
+            max_block_size: 100,
             include_comments: true,
             include_imports: true,
             extract_descriptions: true,
@@ -33,19 +30,31 @@ impl ParseConfig {
         }
     }
 
-    /// Create a configuration optimized for beginners
+    /// Create a configuration optimized for beginners (smaller blocks)
     pub fn beginner() -> Self {
-        Self::new(Difficulty::Beginner)
+        Self {
+            max_block_size: 50,
+            include_comments: false,
+            include_imports: false,
+            extract_descriptions: true,
+            min_block_size: 5,
+        }
     }
 
     /// Create a configuration optimized for intermediate users
     pub fn intermediate() -> Self {
-        Self::new(Difficulty::Intermediate)
+        Self::new()
     }
 
-    /// Create a configuration optimized for advanced users
+    /// Create a configuration optimized for advanced users (larger blocks)
     pub fn advanced() -> Self {
-        Self::new(Difficulty::Advanced)
+        Self {
+            max_block_size: 200,
+            include_comments: true,
+            include_imports: true,
+            extract_descriptions: true,
+            min_block_size: 10,
+        }
     }
 
     /// Set maximum block size
@@ -155,8 +164,8 @@ pub trait LanguageParser: Send + Sync {
     }
 
     /// Get parser-specific configuration recommendations
-    fn recommended_config(&self, difficulty: Difficulty) -> ParseConfig {
-        ParseConfig::new(difficulty)
+    fn recommended_config(&self) -> ParseConfig {
+        ParseConfig::new()
     }
 
     /// Check if the parser can handle a specific file extension

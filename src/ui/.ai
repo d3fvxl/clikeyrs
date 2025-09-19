@@ -36,7 +36,7 @@ Provides terminal-based user interface for typing practice sessions. Handles rea
 
 ### Visual Feedback
 - Progress indicators and session timers
-- Block metadata display (type, difficulty, description)
+- Block metadata display (type, size, description)
 - Success/error state visualization
 - Session summary and results
 
