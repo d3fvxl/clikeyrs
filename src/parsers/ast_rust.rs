@@ -35,7 +35,22 @@ impl AstRustParser {
         let mut extractor = RawAstExtractor::new(source, config.clone());
         extractor.visit_file(&syntax_tree);
 
-        Ok(extractor.blocks)
+        // Apply max_block_size filtering if configured
+        let blocks = if let Some(max_size) = config.max_block_size {
+            self.filter_by_max_block_size(extractor.blocks, max_size)
+        } else {
+            extractor.blocks
+        };
+
+        Ok(blocks)
+    }
+
+    /// Filter blocks that exceed max_block_size
+    fn filter_by_max_block_size(&self, blocks: Vec<AstBlock>, max_size: usize) -> Vec<AstBlock> {
+        blocks
+            .into_iter()
+            .filter(|block| block.source_text.len() <= max_size)
+            .collect()
     }
 
     /// Convert AstBlocks to SemanticBlocks (for backward compatibility)
@@ -378,7 +393,7 @@ impl LanguageParser for AstRustParser {
             extract_descriptions: config.extract_descriptions,
         };
 
-        // Extract raw AST blocks
+        // Extract raw AST blocks (already includes max_block_size filtering)
         let ast_blocks = self.extract_ast_blocks_raw(source, &ast_config)?;
 
         // Convert to SemanticBlocks for backward compatibility
@@ -570,6 +585,197 @@ fn main() {
             assert!(block.source_text.len() > 1,
                    "Blocks should contain substantial text");
         }
+    }
+
+    #[test]
+    fn test_max_block_size_filtering() {
+        let parser = AstRustParser::new();
+        let source = r#"fn very_long_function() -> String {
+    let mut result = String::new();
+    result.push_str("This is a very long function");
+    result.push_str(" that should be filtered out");
+    result.push_str(" when max_block_size is set to a small value");
+    result.push_str(" like 50 characters per block");
+    result
+}
+
+fn short() {
+    42
+}"#;
+
+        // Create config with small max_block_size
+        let config = AstParseConfig::new().with_max_block_size(Some(50));
+        let ast_blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
+
+        // All blocks should be under the max size
+        for block in &ast_blocks {
+            assert!(block.source_text.len() <= 50,
+                   "Block size {} should be under max_block_size",
+                   block.source_text.len());
+        }
+
+        // Should still have some blocks (the short ones)
+        assert!(!ast_blocks.is_empty(), "Should have some blocks that pass the filter");
+    }
+
+    #[test]
+    fn test_max_block_size_disabled() {
+        let parser = AstRustParser::new();
+        let source = r#"fn long_function() -> String {
+    let result = "very long string that would normally be filtered".to_string();
+    result
+}"#;
+
+        // Test with max_block_size disabled
+        let config = AstParseConfig::new().with_max_block_size(None);
+        let blocks_unlimited = parser.extract_ast_blocks_raw(source, &config).unwrap();
+
+        // Test with max_block_size enabled (small limit)
+        let config_limited = AstParseConfig::new().with_max_block_size(Some(50));
+        let blocks_limited = parser.extract_ast_blocks_raw(source, &config_limited).unwrap();
+
+        // Should have more or equal blocks when unlimited (no filtering)
+        assert!(blocks_unlimited.len() >= blocks_limited.len(),
+               "Unlimited should have more or equal blocks than limited");
+    }
+
+    #[test]
+    fn test_filtered_blocks_preserve_metadata() {
+        let parser = AstRustParser::new();
+        let source = r#"fn test_function() -> bool {
+    true
+}
+
+fn test_function_with_very_long_implementation() -> Result<String, Error> {
+    let step1 = "first step of processing";
+    let step2 = "second step of processing";
+    let step3 = "third step of processing";
+    let step4 = "fourth step of processing";
+    Ok(format!("{} {} {} {}", step1, step2, step3, step4))
+}"#;
+
+        let config = AstParseConfig::new().with_max_block_size(Some(50));
+        let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
+
+        // All remaining blocks should preserve metadata
+        for block in &blocks {
+            // Should preserve language
+            assert_eq!(block.language, Language::Rust);
+
+            // Should have valid line ranges
+            assert!(block.start_line > 0);
+            assert!(block.end_line >= block.start_line);
+
+            // Should have description
+            assert!(block.description.is_some());
+
+            // Should be within size limit
+            assert!(block.source_text.len() <= 50,
+                   "Block should be within size limit");
+        }
+    }
+
+    #[test]
+    fn test_very_small_max_block_size() {
+        let parser = AstRustParser::new();
+        let source = r#"fn add(a: i32, b: i32) -> i32 {
+    a + b
+}
+
+fn x() {
+    1
+}"#;
+
+        // Test with extremely small max_block_size
+        let config = AstParseConfig::new().with_max_block_size(Some(20));
+        let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
+
+        // Each remaining block should be within size limit
+        for block in &blocks {
+            assert!(block.source_text.len() <= 20,
+                   "Block size {} should be under limit",
+                   block.source_text.len());
+            assert!(!block.source_text.trim().is_empty(),
+                   "Filtered blocks should not be empty");
+        }
+
+        // May have very few or no blocks with such a small limit
+        // but should handle the edge case gracefully without panicking
+    }
+
+    #[test]
+    fn test_max_block_size_integration() {
+        let parser = AstRustParser::new();
+        let source = r#"fn small() { 42 }
+
+fn medium_function() -> String {
+    let result = "medium".to_string();
+    result
+}
+
+fn very_long_function_that_exceeds_limits() -> String {
+    let step1 = "This is a very long function";
+    let step2 = "that contains multiple statements";
+    let step3 = "and should be filtered out";
+    let step4 = "when max_block_size is set";
+    format!("{} {} {} {}", step1, step2, step3, step4)
+}"#;
+
+        // Test with no limit
+        let config_unlimited = AstParseConfig::new().with_max_block_size(None);
+        let blocks_unlimited = parser.extract_ast_blocks_raw(source, &config_unlimited).unwrap();
+
+        // Test with moderate limit
+        let config_moderate = AstParseConfig::new().with_max_block_size(Some(100));
+        let blocks_moderate = parser.extract_ast_blocks_raw(source, &config_moderate).unwrap();
+
+        // Test with strict limit
+        let config_strict = AstParseConfig::new().with_max_block_size(Some(30));
+        let blocks_strict = parser.extract_ast_blocks_raw(source, &config_strict).unwrap();
+
+        // Should have progressively fewer blocks as limit gets stricter
+        assert!(blocks_unlimited.len() >= blocks_moderate.len());
+        assert!(blocks_moderate.len() >= blocks_strict.len());
+
+        // All remaining blocks should respect size limits
+        for block in &blocks_moderate {
+            assert!(block.source_text.len() <= 100,
+                   "Moderate limit: block size {} exceeds 100",
+                   block.source_text.len());
+        }
+
+        for block in &blocks_strict {
+            assert!(block.source_text.len() <= 30,
+                   "Strict limit: block size {} exceeds 30",
+                   block.source_text.len());
+        }
+    }
+
+    #[test]
+    fn test_ast_parser_trait_interface() {
+        let parser = AstRustParser::new();
+        let source = r#"fn small() { 42 }
+
+fn very_long_function_that_should_be_filtered_with_default_config() -> String {
+    let step1 = "This is a very long function";
+    let step2 = "that contains multiple statements";
+    let step3 = "and should be filtered by default config";
+    let step4 = "which has max_block_size of 500";
+    format!("{} {} {} {}", step1, step2, step3, step4)
+}"#;
+
+        // Test using the AstParser trait interface (uses default config)
+        let blocks = AstParser::parse_source(&parser, source).unwrap();
+
+        // Should apply default max_block_size filtering (500 characters)
+        for block in &blocks {
+            assert!(block.source_text.len() <= 500,
+                   "Block size {} should be under default max_block_size (500)",
+                   block.source_text.len());
+        }
+
+        // Should still have some blocks
+        assert!(!blocks.is_empty(), "Should have some blocks with default config");
     }
 
     #[test]
