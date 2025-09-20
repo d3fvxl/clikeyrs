@@ -64,6 +64,20 @@ pub enum AstBlockType {
     MatchArms,
     /// Top-level module items
     ModuleItems,
+    /// For loop block
+    ForLoop,
+    /// While loop block
+    WhileLoop,
+    /// Infinite loop block
+    InfiniteLoop,
+    /// If conditional block
+    IfStatement,
+    /// If-let conditional block
+    IfLetStatement,
+    /// Match expression
+    MatchExpression,
+    /// Individual match arm
+    MatchArm,
 }
 
 impl AstBlock {
@@ -153,6 +167,13 @@ impl std::fmt::Display for AstBlockType {
             AstBlockType::EnumVariants => "Enum Variants",
             AstBlockType::MatchArms => "Match Arms",
             AstBlockType::ModuleItems => "Module Items",
+            AstBlockType::ForLoop => "For Loop",
+            AstBlockType::WhileLoop => "While Loop",
+            AstBlockType::InfiniteLoop => "Infinite Loop",
+            AstBlockType::IfStatement => "If Statement",
+            AstBlockType::IfLetStatement => "If-Let Statement",
+            AstBlockType::MatchExpression => "Match Expression",
+            AstBlockType::MatchArm => "Match Arm",
         };
         write!(f, "{}", name)
     }

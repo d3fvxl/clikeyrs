@@ -39,6 +39,10 @@ pub struct AstParseConfig {
     pub max_block_size: Option<usize>,
     /// Extract descriptions for learning purposes
     pub extract_descriptions: bool,
+    /// Include control flow blocks (loops, conditionals, matches)
+    pub include_control_blocks: bool,
+    /// Extract individual match arms as separate blocks
+    pub separate_match_arms: bool,
 }
 
 impl Default for AstParseConfig {
@@ -50,6 +54,8 @@ impl Default for AstParseConfig {
             separate_methods: true,
             max_block_size: Some(500),
             extract_descriptions: true,
+            include_control_blocks: true,
+            separate_match_arms: false,
         }
     }
 }
@@ -69,6 +75,8 @@ impl AstParseConfig {
             separate_methods: false,
             max_block_size: None,
             extract_descriptions: false,
+            include_control_blocks: false,
+            separate_match_arms: false,
         }
     }
 
@@ -81,6 +89,8 @@ impl AstParseConfig {
             separate_methods: true,
             max_block_size: Some(300),
             extract_descriptions: true,
+            include_control_blocks: true,
+            separate_match_arms: true,
         }
     }
 
@@ -111,6 +121,18 @@ impl AstParseConfig {
     /// Enable description extraction
     pub fn with_descriptions(mut self, extract: bool) -> Self {
         self.extract_descriptions = extract;
+        self
+    }
+
+    /// Enable control block inclusion
+    pub fn with_control_blocks(mut self, include: bool) -> Self {
+        self.include_control_blocks = include;
+        self
+    }
+
+    /// Enable match arm separation
+    pub fn with_separate_match_arms(mut self, separate: bool) -> Self {
+        self.separate_match_arms = separate;
         self
     }
 }
@@ -182,6 +204,8 @@ mod tests {
         assert!(!config.include_imports);
         assert!(config.separate_signatures);
         assert_eq!(config.max_block_size, Some(500));
+        assert!(config.include_control_blocks);
+        assert!(!config.separate_match_arms);
     }
 
     #[test]
@@ -190,12 +214,16 @@ mod tests {
             .with_comments(false)
             .with_imports(true)
             .with_max_block_size(Some(200))
-            .with_descriptions(false);
+            .with_descriptions(false)
+            .with_control_blocks(false)
+            .with_separate_match_arms(true);
 
         assert!(!config.include_comments);
         assert!(config.include_imports);
         assert_eq!(config.max_block_size, Some(200));
         assert!(!config.extract_descriptions);
+        assert!(!config.include_control_blocks);
+        assert!(config.separate_match_arms);
     }
 
     #[test]
@@ -204,11 +232,15 @@ mod tests {
         assert!(!minimal.include_comments);
         assert!(!minimal.separate_signatures);
         assert_eq!(minimal.max_block_size, None);
+        assert!(!minimal.include_control_blocks);
+        assert!(!minimal.separate_match_arms);
 
         let advanced = AstParseConfig::advanced();
         assert!(advanced.include_comments);
         assert!(advanced.separate_signatures);
         assert_eq!(advanced.max_block_size, Some(300));
+        assert!(advanced.include_control_blocks);
+        assert!(advanced.separate_match_arms);
     }
 
     #[test]
