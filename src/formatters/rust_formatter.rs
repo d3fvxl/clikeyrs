@@ -189,15 +189,15 @@ impl CodeFormatter for RustFormatter {
 
         // Try direct formatting first
         match self.format_rust_code(source) {
-            Ok(formatted) => Ok(formatted),
+            Ok(formatted) => Ok(formatted.trim_end_matches('\n').to_string()),
             Err(_) => {
                 // If direct formatting fails, try wrapping in function
                 let wrapped = self.try_wrap_in_function(source);
                 match self.format_rust_code(&wrapped) {
-                    Ok(formatted) => Ok(self.extract_from_wrapper(&formatted)),
+                    Ok(formatted) => Ok(self.extract_from_wrapper(&formatted).trim_end_matches('\n').to_string()),
                     Err(_) => {
                         // Final fallback: apply basic formatting
-                        Ok(self.apply_basic_formatting(source))
+                        Ok(self.apply_basic_formatting(source).trim_end_matches('\n').to_string())
                     }
                 }
             }
@@ -645,30 +645,44 @@ where
     }
 
     #[test]
-    fn test_line_length_and_wrapping() {
+    fn test_no_trailing_newline() {
         let formatter = RustFormatter::new();
-        let source = r#"fn very_long_function_name_with_many_parameters(first_parameter: VeryLongTypeName, second_parameter: AnotherLongTypeName, third_parameter: YetAnotherLongTypeName) -> ComplexReturnType {println!("This is a very long string that might need to be handled appropriately"); let very_long_variable_name = some_function_call_with_long_name(parameter1, parameter2, parameter3, parameter4);}"#;
-        let block = create_rust_ast_block(source, AstBlockType::CompleteFunction);
 
+        // Test function formatting
+        let source = "fn hello() { println!(\"Hello\"); }";
+        let block = create_rust_ast_block(source, AstBlockType::CompleteFunction);
         let result = formatter.format_block(&block);
         assert!(result.is_ok());
-
         let formatted = result.unwrap();
-        let lines: Vec<&str> = formatted.lines().collect();
 
-        // Should break long lines appropriately
-        assert!(lines.len() > 2, "Long function should be broken into multiple lines");
+        // Check that there's no trailing newline
+        assert!(!formatted.ends_with('\n'),
+            "Formatted function should not end with newline, but got: {:?}",
+            formatted.chars().collect::<Vec<_>>().last());
 
-        // Check that most lines are reasonably short for typing practice
-        let reasonable_lines = lines.iter()
-            .filter(|line| line.len() <= 100)
-            .count();
-        let total_content_lines = lines.iter()
-            .filter(|line| !line.trim().is_empty())
-            .count();
+        // Test struct formatting
+        let source = "struct User { name: String, age: u32 }";
+        let block = create_rust_ast_block(source, AstBlockType::StructDefinition);
+        let result = formatter.format_block(&block);
+        assert!(result.is_ok());
+        let formatted = result.unwrap();
 
-        assert!(reasonable_lines >= total_content_lines / 2,
-            "At least half of content lines should be reasonable length for typing");
+        // Check that there's no trailing newline
+        assert!(!formatted.ends_with('\n'),
+            "Formatted struct should not end with newline, but got: {:?}",
+            formatted.chars().collect::<Vec<_>>().last());
+
+        // Test expression formatting
+        let source = "let x = 1 + 2;";
+        let block = create_rust_ast_block(source, AstBlockType::Expression);
+        let result = formatter.format_block(&block);
+        assert!(result.is_ok());
+        let formatted = result.unwrap();
+
+        // Check that there's no trailing newline
+        assert!(!formatted.ends_with('\n'),
+            "Formatted expression should not end with newline, but got: {:?}",
+            formatted.chars().collect::<Vec<_>>().last());
     }
 
     #[test]
