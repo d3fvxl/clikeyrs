@@ -5,6 +5,8 @@ use crate::parsers::{ast_parser::{AstParser, AstParseConfig}, traits::{LanguageP
 use crate::Result;
 use syn::{Item, ItemFn, ItemStruct, ItemEnum, ItemImpl, ImplItem, ItemUse};
 use syn::visit::Visit;
+use syn::spanned::Spanned;
+use quote::quote;
 
 
 /// AST-based Rust parser that extracts raw AST blocks without formatting
@@ -82,6 +84,7 @@ impl AstRustParser {
 
 /// Raw AST extractor that produces AstBlocks without formatting
 struct RawAstExtractor {
+    source: String,
     source_lines: Vec<String>,
     config: AstParseConfig,
     blocks: Vec<AstBlock>,
@@ -90,6 +93,7 @@ struct RawAstExtractor {
 impl RawAstExtractor {
     fn new(source: &str, config: AstParseConfig) -> Self {
         Self {
+            source: source.to_string(),
             source_lines: source.lines().map(|s| s.to_string()).collect(),
             config,
             blocks: Vec::new(),
@@ -108,17 +112,61 @@ impl RawAstExtractor {
         self.source_lines[start_idx..=end_idx].join("\n")
     }
 
-    /// Get line range for an AST item
+    /// Extract source text for a specific AST item using its span
+    fn extract_item_source(&self, item: &Item) -> String {
+        // Use quote to convert the AST back to source text
+        // This gives us the exact formatted representation of the item
+        quote::quote!(#item).to_string()
+    }
+
+    /// Get line range for an AST item using span information
     fn get_item_line_range(&self, item: &Item) -> (usize, usize) {
-        // For now, return approximate line ranges based on source position
-        // This is a simplified implementation since proc_macro2::Span doesn't have start/end methods
+        // Get the span of the item
+        let span = match item {
+            Item::Fn(f) => f.span(),
+            Item::Struct(s) => s.span(),
+            Item::Enum(e) => e.span(),
+            Item::Impl(i) => i.span(),
+            Item::Use(u) => u.span(),
+            Item::Trait(t) => t.span(),
+            Item::Type(t) => t.span(),
+            Item::Const(c) => c.span(),
+            Item::Static(s) => s.span(),
+            Item::Macro(m) => m.span(),
+            Item::Mod(m) => m.span(),
+            _ => return (1, 1),
+        };
+
+        // Find the line numbers by searching for the item's text representation in source
+        let item_text = quote::quote!(#item).to_string();
+        let item_lines: Vec<&str> = item_text.lines().collect();
+
+        if item_lines.is_empty() {
+            return (1, 1);
+        }
+
+        // Try to find the first line of the item in the source
+        let first_line = item_lines[0].trim();
+
+        for (line_idx, source_line) in self.source_lines.iter().enumerate() {
+            if source_line.trim().starts_with(first_line) || first_line.starts_with(source_line.trim()) {
+                let start_line = line_idx + 1;
+                let end_line = start_line + item_lines.len() - 1;
+                return (start_line, end_line.min(self.source_lines.len()));
+            }
+        }
+
+        // Fallback: estimate based on item type
         match item {
-            Item::Fn(_) => (1, 10), // Default estimate for functions
-            Item::Struct(_) => (1, 5), // Default estimate for structs
-            Item::Enum(_) => (1, 8), // Default estimate for enums
-            Item::Impl(_) => (1, 15), // Default estimate for impl blocks
-            Item::Use(_) => (1, 1), // Single line for use statements
-            _ => (1, 3), // Default for other items
+            Item::Use(_) => (1, 1),
+            Item::Const(_) | Item::Static(_) => (1, 2),
+            Item::Type(_) => (1, 2),
+            Item::Struct(_) => (1, 8),
+            Item::Enum(_) => (1, 10),
+            Item::Trait(_) => (1, 10),
+            Item::Fn(_) => (1, 15),
+            Item::Impl(_) => (1, 20),
+            _ => (1, 5),
         }
     }
 
@@ -131,6 +179,35 @@ impl RawAstExtractor {
         description: Option<String>,
     ) -> AstBlock {
         let source_text = self.extract_source_text(start_line, end_line);
+
+        match description {
+            Some(desc) => AstBlock::with_description(
+                block_type,
+                Language::Rust,
+                source_text,
+                start_line,
+                end_line,
+                desc,
+            ),
+            None => AstBlock::new(
+                block_type,
+                Language::Rust,
+                source_text,
+                start_line,
+                end_line,
+            ),
+        }
+    }
+
+    /// Create an AST block directly from an AST item
+    fn create_ast_block_from_item(
+        &self,
+        item: &Item,
+        block_type: AstBlockType,
+        description: Option<String>,
+    ) -> AstBlock {
+        let source_text = self.extract_item_source(item);
+        let (start_line, end_line) = self.get_item_line_range(item);
 
         match description {
             Some(desc) => AstBlock::with_description(
@@ -205,21 +282,36 @@ impl RawAstExtractor {
 
 impl<'ast> Visit<'ast> for RawAstExtractor {
     fn visit_item_fn(&mut self, item: &'ast ItemFn) {
-        let (start_line, end_line) = self.get_item_line_range(&Item::Fn(item.clone()));
-        self.extract_function_blocks(item, start_line, end_line);
+        // Extract complete function as one block
+        let complete_function = self.create_ast_block_from_item(
+            &Item::Fn(item.clone()),
+            AstBlockType::CompleteFunction,
+            Some(format!("Function: {}", item.sig.ident)),
+        );
+        self.blocks.push(complete_function);
+
+        // Also extract function signature separately for signature practice
+        let sig_text = quote!(#item.sig).to_string();
+        let (start_line, _) = self.get_item_line_range(&Item::Fn(item.clone()));
+        let sig_block = AstBlock::with_description(
+            AstBlockType::FunctionSignature,
+            Language::Rust,
+            sig_text,
+            start_line,
+            start_line,
+            format!("Function signature: {}", item.sig.ident),
+        );
+        self.blocks.push(sig_block);
 
         // Continue visiting nested items
         syn::visit::visit_item_fn(self, item);
     }
 
     fn visit_item_struct(&mut self, item: &'ast ItemStruct) {
-        let (start_line, end_line) = self.get_item_line_range(&Item::Struct(item.clone()));
-
-        let struct_block = self.create_ast_block(
+        let struct_block = self.create_ast_block_from_item(
+            &Item::Struct(item.clone()),
             AstBlockType::StructDefinition,
-            start_line,
-            end_line,
-            Some(format!("Struct definition: {}", item.ident)),
+            Some(format!("Struct: {}", item.ident)),
         );
         self.blocks.push(struct_block);
 
@@ -227,13 +319,10 @@ impl<'ast> Visit<'ast> for RawAstExtractor {
     }
 
     fn visit_item_enum(&mut self, item: &'ast ItemEnum) {
-        let (start_line, end_line) = self.get_item_line_range(&Item::Enum(item.clone()));
-
-        let enum_block = self.create_ast_block(
+        let enum_block = self.create_ast_block_from_item(
+            &Item::Enum(item.clone()),
             AstBlockType::EnumDefinition,
-            start_line,
-            end_line,
-            Some(format!("Enum definition: {}", item.ident)),
+            Some(format!("Enum: {}", item.ident)),
         );
         self.blocks.push(enum_block);
 
@@ -241,31 +330,29 @@ impl<'ast> Visit<'ast> for RawAstExtractor {
     }
 
     fn visit_item_impl(&mut self, item: &'ast ItemImpl) {
-        let (start_line, end_line) = self.get_item_line_range(&Item::Impl(item.clone()));
-
         if self.config.separate_methods {
             // Extract individual methods from impl block
             for impl_item in &item.items {
                 if let ImplItem::Fn(method) = impl_item {
-                    // Use approximate line ranges for methods
-                    let method_start = start_line + 2; // Estimate method starts a couple lines in
-                    let method_end = method_start + 5; // Estimate method is about 5 lines
+                    let method_text = quote!(#method).to_string();
+                    let (start_line, end_line) = self.get_item_line_range(&Item::Impl(item.clone()));
 
-                    let method_block = self.create_ast_block(
+                    let method_block = AstBlock::with_description(
                         AstBlockType::MethodDefinition,
-                        method_start,
-                        method_end,
-                        Some(format!("Method: {}", method.sig.ident)),
+                        Language::Rust,
+                        method_text,
+                        start_line,
+                        end_line,
+                        format!("Method: {}", method.sig.ident),
                     );
                     self.blocks.push(method_block);
                 }
             }
         } else {
             // Extract complete impl block
-            let impl_block = self.create_ast_block(
+            let impl_block = self.create_ast_block_from_item(
+                &Item::Impl(item.clone()),
                 AstBlockType::ImplBlock,
-                start_line,
-                end_line,
                 Some("Implementation block".to_string()),
             );
             self.blocks.push(impl_block);
@@ -279,17 +366,71 @@ impl<'ast> Visit<'ast> for RawAstExtractor {
             return;
         }
 
-        let (start_line, end_line) = self.get_item_line_range(&Item::Use(item.clone()));
-
-        let use_block = self.create_ast_block(
+        let use_block = self.create_ast_block_from_item(
+            &Item::Use(item.clone()),
             AstBlockType::ImportStatement,
-            start_line,
-            end_line,
             Some("Import statement".to_string()),
         );
         self.blocks.push(use_block);
 
         syn::visit::visit_item_use(self, item);
+    }
+
+    fn visit_item_trait(&mut self, item: &'ast syn::ItemTrait) {
+        let trait_block = self.create_ast_block_from_item(
+            &Item::Trait(item.clone()),
+            AstBlockType::TraitDefinition,
+            Some(format!("Trait: {}", item.ident)),
+        );
+        self.blocks.push(trait_block);
+
+        syn::visit::visit_item_trait(self, item);
+    }
+
+    fn visit_item_type(&mut self, item: &'ast syn::ItemType) {
+        let type_block = self.create_ast_block_from_item(
+            &Item::Type(item.clone()),
+            AstBlockType::TypeAlias,
+            Some(format!("Type alias: {}", item.ident)),
+        );
+        self.blocks.push(type_block);
+
+        syn::visit::visit_item_type(self, item);
+    }
+
+    fn visit_item_const(&mut self, item: &'ast syn::ItemConst) {
+        let const_block = self.create_ast_block_from_item(
+            &Item::Const(item.clone()),
+            AstBlockType::ConstantDefinition,
+            Some(format!("Constant: {}", item.ident)),
+        );
+        self.blocks.push(const_block);
+
+        syn::visit::visit_item_const(self, item);
+    }
+
+    fn visit_item_static(&mut self, item: &'ast syn::ItemStatic) {
+        let static_block = self.create_ast_block_from_item(
+            &Item::Static(item.clone()),
+            AstBlockType::StaticDefinition,
+            Some(format!("Static: {}", item.ident)),
+        );
+        self.blocks.push(static_block);
+
+        syn::visit::visit_item_static(self, item);
+    }
+
+    fn visit_item_macro(&mut self, item: &'ast syn::ItemMacro) {
+        if let Some(ident) = &item.ident {
+            let macro_block = self.create_ast_block_from_item(
+                &Item::Macro(item.clone()),
+                AstBlockType::MacroDefinition,
+                Some(format!("Macro: {}", ident)),
+            );
+            self.blocks.push(macro_block);
+        }
+
+        syn::visit::visit_item_macro(self, item);
     }
 }
 

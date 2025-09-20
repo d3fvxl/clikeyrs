@@ -6,11 +6,12 @@
 use clikeyrs::{
     dictionary::SessionConfig, parsers::{ParseConfig, ParserFactory, AstParser},
     formatters, ui::Trainer, Config, Dictionary, Result, TerminalTrainer,
-    core::Language,
+    core::{Language, AstBlock},
 };
 use std::env;
 use std::path::Path;
 use std::process;
+
 
 /// Command-line arguments
 #[derive(Debug)]
@@ -20,6 +21,8 @@ struct Args {
 
     /// Debug mode
     debug: bool,
+    /// Verbose debug mode (show more details)
+    debug_verbose: bool,
     /// Maximum session time in minutes
     max_time: Option<u32>,
     /// Include comments
@@ -41,6 +44,7 @@ impl Args {
         let mut file_path = None;
 
         let mut debug = false;
+        let mut debug_verbose = false;
         let mut max_time = None;
         let mut include_comments = true;
         let mut include_imports = false;
@@ -54,6 +58,10 @@ impl Args {
                 }
                 "--debug" | "-d" => {
                     debug = true;
+                }
+                "--debug-verbose" | "-dv" => {
+                    debug = true;
+                    debug_verbose = true;
                 }
 
                 "--time" | "-t" => {
@@ -97,6 +105,7 @@ impl Args {
         Ok(Args {
             file_path,
             debug,
+            debug_verbose,
             max_time,
             include_comments,
             include_imports,
@@ -124,7 +133,7 @@ fn print_help(program_name: &str) {
     println!("OPTIONS:");
     println!("    -h, --help              Show this help message");
     println!("    -d, --debug             Enable debug mode (show parsing details)");
-
+    println!("    -dv, --debug-verbose    Enable verbose debug mode (show full blocks)");
     println!("    -t, --time <MINUTES>    Set maximum session time in minutes");
     println!("    --no-comments           Exclude comment blocks from training");
     println!("    --include-imports       Include import/use statements in training");
@@ -134,6 +143,7 @@ fn print_help(program_name: &str) {
     println!("    {} script.py --time 15", program_name);
     println!("    {} app.js --time 15 --no-comments", program_name);
     println!("    {} main.go --debug", program_name);
+    println!("    {} lib.rs --debug-verbose", program_name);
     println!();
     println!("SUPPORTED LANGUAGES:");
     println!("    - Rust (.rs)");
@@ -252,10 +262,10 @@ fn main() {
     };
 
     // Step 3: Create dictionary from formatted blocks
-    let dictionary = Dictionary::from_formatted_blocks(formatted_blocks, language);
+    let dictionary = Dictionary::from_formatted_blocks(formatted_blocks.clone(), language);
 
     if args.debug {
-        print_debug_info(&dictionary);
+        print_debug_info_detailed(&ast_blocks, &formatted_blocks, &dictionary, language, args.debug_verbose);
         return;
     }
 
@@ -290,9 +300,10 @@ fn main() {
 fn print_debug_info(dictionary: &Dictionary) {
     let stats = dictionary.stats();
 
-    println!("\n🔍 DEBUG MODE - Parse Results");
-    println!("═══════════════════════════════════════");
+    println!("\n🔍 DEBUG MODE - Legacy Parser Results (AST not available)");
+    println!("═══════════════════════════════════════════════════════");
     println!("Language: {}", stats.language.name());
+    println!("Parser: Legacy/Fallback");
     println!("Total blocks: {}", stats.total_blocks);
     println!("Total characters: {}", stats.total_characters);
     println!("Average block size: {}", stats.average_block_size);
@@ -303,20 +314,135 @@ fn print_debug_info(dictionary: &Dictionary) {
     println!("  Expressions: {}", stats.block_type_distribution.expressions);
     println!("  Other: {}", stats.block_type_distribution.other);
 
-    println!("\nFirst 10 blocks:");
+    println!("\n📝 Block Details (showing first 10):");
+    println!("─────────────────────────────────────────");
     for (i, block) in dictionary.blocks().iter().take(10).enumerate() {
-        println!(
-            "  {}. {} ({:?}, {} chars): {}",
-            i + 1,
-            block.block_type,
-            "Mixed",
-            block.char_count(),
-            truncate_string(&block.text_content(), 60)
-        );
+        println!("\n🔸 Block {} - {}", i + 1, block.block_type);
+        println!("   Characters: {}", block.char_count());
+
+        let content = block.text_content();
+        let lines: Vec<&str> = content.lines().collect();
+
+        println!("   Complete Content:");
+        for line in lines {
+            println!("   │ {}", line);
+        }
+
+        if content.trim().is_empty() {
+            println!("   └─ ⚠️  Empty block detected");
+        } else if content.len() < 10 {
+            println!("   └─ 📏 Very small block");
+        } else if content.len() > 200 {
+            println!("   └─ 📐 Large block");
+        } else {
+            println!("   └─ ✅ Good size block");
+        }
     }
 
     if dictionary.blocks().len() > 10 {
-        println!("  ... and {} more blocks", dictionary.blocks().len() - 10);
+        println!("\n... and {} more blocks", dictionary.blocks().len() - 10);
+    }
+
+    println!("\n📈 Quality Assessment:");
+    let empty_blocks = dictionary.blocks().iter().filter(|b| b.text_content().trim().is_empty()).count();
+    if empty_blocks > 0 {
+        println!("  ⚠️  {} empty blocks detected", empty_blocks);
+    }
+
+    let tiny_blocks = dictionary.blocks().iter().filter(|b| b.char_count() < 10).count();
+    if tiny_blocks > 0 {
+        println!("  📏 {} very small blocks (< 10 chars)", tiny_blocks);
+    }
+
+    let large_blocks = dictionary.blocks().iter().filter(|b| b.char_count() > 200).count();
+    if large_blocks > 0 {
+        println!("  📐 {} large blocks (> 200 chars)", large_blocks);
+    }
+
+    if stats.has_sufficient_content() {
+        println!("  ✅ Dictionary has sufficient content for training");
+    } else {
+        println!("  ❌ Dictionary lacks sufficient content for training");
+    }
+
+    println!("\n💡 Debug Tips:");
+    println!("  • Legacy parser provides basic block extraction");
+    println!("  • For better parsing, use files with AST support (e.g., .rs)");
+    println!("  • Check block quality and sizes for training suitability");
+}
+
+fn print_debug_info_detailed(
+    ast_blocks: &[AstBlock],
+    formatted_blocks: &[String],
+    dictionary: &Dictionary,
+    language: Language,
+    verbose: bool,
+) {
+    let _stats = dictionary.stats();
+
+    println!("\n🔍 DEBUG MODE - Code Block Extraction & Formatting");
+    println!("═══════════════════════════════════════════════════");
+    println!("Language: {} | Parser: AST | Formatter: {}",
+             language.name(),
+             if language == Language::Rust { "prettyplease" } else { "fallback" });
+    println!("Extracted: {} blocks | Formatted: {} blocks | Success: {:.0}%",
+             ast_blocks.len(),
+             formatted_blocks.len(),
+             (formatted_blocks.len() as f64 / ast_blocks.len() as f64) * 100.0);
+
+    println!("\n📋 Extracted Code Blocks:");
+    println!("─────────────────────────");
+
+    let max_display = if verbose { ast_blocks.len() } else { 5.min(ast_blocks.len()) };
+    for i in 0..max_display {
+        let ast_block = &ast_blocks[i];
+        let formatted = formatted_blocks.get(i);
+
+        println!("\n{} {} | Lines {}-{} | {} chars",
+                format!("{:2}.", i + 1),
+                ast_block.block_type,
+                ast_block.start_line,
+                ast_block.end_line,
+                ast_block.char_count());
+
+        println!("    ┌─ Original Source:");
+        for line in ast_block.source_text.lines() {
+            println!("    │ {}", line);
+        }
+
+        // Show formatting result
+        if let Some(formatted_text) = formatted {
+            let formatting_changed = ast_block.source_text.trim() != formatted_text.trim();
+            if formatting_changed {
+                println!("    ├─ Formatted Output:");
+                for line in formatted_text.lines() {
+                    println!("    │ {}", line);
+                }
+                println!("    └─ ✨ Formatting applied");
+            } else {
+                println!("    └─ ⚪ No formatting needed");
+            }
+        } else {
+            println!("    └─ ❌ Formatting failed");
+        }
+    }
+
+    if !verbose && ast_blocks.len() > max_display {
+        println!("\n... and {} more blocks", ast_blocks.len() - max_display);
+    }
+
+    // Summary statistics
+    let empty_blocks = ast_blocks.iter().filter(|b| b.is_empty()).count();
+    let tiny_blocks = ast_blocks.iter().filter(|b| b.char_count() < 20).count();
+    let large_blocks = ast_blocks.iter().filter(|b| b.char_count() > 200).count();
+
+    println!("\n📊 Block Quality: {} total, {} tiny (<20 chars), {} large (>200 chars), {} empty",
+             ast_blocks.len(), tiny_blocks, large_blocks, empty_blocks);
+
+    if verbose {
+        println!("\nShowing all {} blocks with complete content", ast_blocks.len());
+    } else {
+        println!("\nShowing first {} blocks. Use --debug-verbose to see all {} blocks", max_display, ast_blocks.len());
     }
 }
 
@@ -430,13 +556,5 @@ fn run_training_session(dictionary: Dictionary, max_time: Option<u32>) {
             eprintln!("\n❌ Training session failed: {}", e);
             process::exit(1);
         }
-    }
-}
-
-fn truncate_string(s: &str, max_len: usize) -> String {
-    if s.len() <= max_len {
-        s.to_string()
-    } else {
-        format!("{}...", &s[..max_len - 3])
     }
 }

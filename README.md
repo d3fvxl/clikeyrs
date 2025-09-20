@@ -61,14 +61,48 @@ Terminal-based typing trainer that uses professional AST (Abstract Syntax Tree) 
 cargo build --release
 clikeyrs src/main.rs                    # Uses new AST → Format pipeline
 clikeyrs script.py --time 15            # Fallback to legacy parser
-clikeyrs main.go --debug --no-comments  # Debug shows formatted blocks
+clikeyrs main.go --debug --no-comments  # Debug shows parsed & formatted blocks
 ```
 
 ### Command Line Options
-- `--debug`: Show parsing and formatting details
+- `--debug`: Show detailed parsing and formatting analysis with complete code blocks
+- `--debug-verbose`: Show all blocks with full formatting details (use for comprehensive validation)
 - `--time <minutes>`: Set session duration
 - `--no-comments`: Exclude comment blocks
 - `--include-imports`: Include import/use statements
+
+## Debug Mode Features
+
+The enhanced debug mode provides complete visibility into code block extraction and formatting:
+
+### Debug Output Shows:
+- **Block Types**: Function signatures/bodies, structs, enums, impl blocks, etc.
+- **Complete Source Code**: Full original AST-extracted blocks (no truncation)
+- **Formatting Results**: Before/after comparison when formatting is applied
+- **Processing Statistics**: Extraction success rates, block counts, quality metrics
+- **Validation Data**: Empty blocks, size distribution, parsing accuracy
+
+### Debug Usage:
+```bash
+clikeyrs examples/sample.rs --debug           # Show first 5 blocks with complete content
+clikeyrs examples/sample.rs --debug-verbose   # Show all blocks with formatting details
+```
+
+### Typical Debug Output:
+```
+🔍 DEBUG MODE - Code Block Extraction & Formatting
+Language: Rust | Parser: AST | Formatter: prettyplease
+Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
+
+ 1. Function Signature | Lines 15-16 | 58 chars
+    ┌─ Original Source:
+    │ pub fn new() -> Self {
+    │     Self { value: 0 }
+    ├─ Formatted Output:
+    │ pub fn new() -> Self {
+    │     Self { value: 0 }
+    └─ ✨ Formatting applied
+```
 
 ## Performance Targets
 - Memory: <15MB typical usage (includes AST + formatting overhead)
@@ -91,11 +125,13 @@ clikeyrs main.go --debug --no-comments  # Debug shows formatted blocks
 - **Error Handling**: Graceful fallbacks when components unavailable
 - **Documentation**: Update relevant README.md files for changes
 - **Performance**: Efficient parsing and formatting for smooth UX
+- **Debug Validation**: Use `--debug` mode to verify parsing accuracy and formatting results
 
 ### Testing Strategy
 - **AST Parser Tests**: Validate logical code extraction and natural block formation
 - **Formatter Tests**: Verify proper indentation, spacing, and professional formatting
 - **Integration Tests**: Test complete AST → Format → Dictionary pipeline
+- **Debug Validation**: Use debug mode to manually verify parsing and formatting accuracy
 - **UI Tests**: Ensure formatted blocks work correctly in training sessions
 
 ## Language Support
