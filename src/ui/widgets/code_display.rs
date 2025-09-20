@@ -263,7 +263,7 @@ impl CodeDisplayBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::theme::Theme;
+    
 
     #[test]
     fn test_code_display_creation() {

@@ -577,7 +577,7 @@ impl StatsPanelBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::theme::Theme;
+    
 
     #[test]
     fn test_stats_panel_creation() {
