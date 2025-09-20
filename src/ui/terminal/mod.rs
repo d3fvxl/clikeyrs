@@ -231,14 +231,30 @@ impl ModernTerminalTrainer {
                                     block_start_time = Some(Instant::now());
                                 }
 
-                                let expected_char = content_chars[typing_position];
-                                let is_correct = expected_char == '\t';
+                                // TAB should be treated as 4 spaces
+                                let mut spaces_matched = 0;
 
-                                if !is_correct {
-                                    errors.push(typing_position);
+                                // Check up to 4 characters ahead for spaces
+                                for i in 0..4 {
+                                    if typing_position + i < content_chars.len() {
+                                        if content_chars[typing_position + i] == ' ' {
+                                            spaces_matched += 1;
+                                        } else {
+                                            break;
+                                        }
+                                    } else {
+                                        break;
+                                    }
                                 }
 
-                                typing_position += 1;
+                                // If no spaces found, this is an error
+                                if spaces_matched == 0 {
+                                    errors.push(typing_position);
+                                    typing_position += 1; // Still advance position to avoid being stuck
+                                } else {
+                                    // Advance by the number of spaces matched
+                                    typing_position += spaces_matched;
+                                }
 
                                 // Update statistics with block time if started, otherwise use zero duration
                                 let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
