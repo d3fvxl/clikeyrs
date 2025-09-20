@@ -84,7 +84,6 @@ impl AstRustParser {
 
 /// Raw AST extractor that produces AstBlocks without formatting
 struct RawAstExtractor {
-    source: String,
     source_lines: Vec<String>,
     config: AstParseConfig,
     blocks: Vec<AstBlock>,
@@ -93,24 +92,13 @@ struct RawAstExtractor {
 impl RawAstExtractor {
     fn new(source: &str, config: AstParseConfig) -> Self {
         Self {
-            source: source.to_string(),
             source_lines: source.lines().map(|s| s.to_string()).collect(),
             config,
             blocks: Vec::new(),
         }
     }
 
-    /// Extract source text for a given span
-    fn extract_source_text(&self, start_line: usize, end_line: usize) -> String {
-        if start_line == 0 || end_line == 0 || start_line > self.source_lines.len() {
-            return String::new();
-        }
 
-        let start_idx = (start_line - 1).min(self.source_lines.len() - 1);
-        let end_idx = (end_line - 1).min(self.source_lines.len() - 1);
-
-        self.source_lines[start_idx..=end_idx].join("\n")
-    }
 
     /// Extract source text for a specific AST item using its span
     fn extract_item_source(&self, item: &Item) -> String {
@@ -122,7 +110,7 @@ impl RawAstExtractor {
     /// Get line range for an AST item using span information
     fn get_item_line_range(&self, item: &Item) -> (usize, usize) {
         // Get the span of the item
-        let span = match item {
+        let _span = match item {
             Item::Fn(f) => f.span(),
             Item::Struct(s) => s.span(),
             Item::Enum(e) => e.span(),
@@ -170,34 +158,7 @@ impl RawAstExtractor {
         }
     }
 
-    /// Create an AstBlock from item information
-    fn create_ast_block(
-        &self,
-        block_type: AstBlockType,
-        start_line: usize,
-        end_line: usize,
-        description: Option<String>,
-    ) -> AstBlock {
-        let source_text = self.extract_source_text(start_line, end_line);
 
-        match description {
-            Some(desc) => AstBlock::with_description(
-                block_type,
-                Language::Rust,
-                source_text,
-                start_line,
-                end_line,
-                desc,
-            ),
-            None => AstBlock::new(
-                block_type,
-                Language::Rust,
-                source_text,
-                start_line,
-                end_line,
-            ),
-        }
-    }
 
     /// Create an AST block directly from an AST item
     fn create_ast_block_from_item(
@@ -228,56 +189,7 @@ impl RawAstExtractor {
         }
     }
 
-    /// Extract function-related blocks
-    fn extract_function_blocks(&mut self, func: &ItemFn, start_line: usize, end_line: usize) {
-        if self.config.separate_signatures {
-            // Extract signature separately
-            let sig_end_line = self.find_signature_end_line(start_line);
-            let signature_block = self.create_ast_block(
-                AstBlockType::FunctionSignature,
-                start_line,
-                sig_end_line,
-                Some(format!("Function signature: {}", func.sig.ident)),
-            );
-            self.blocks.push(signature_block);
 
-            // Extract body separately if it exists
-            if sig_end_line < end_line {
-                let body_block = self.create_ast_block(
-                    AstBlockType::FunctionBody,
-                    sig_end_line + 1,
-                    end_line,
-                    Some(format!("Function body: {}", func.sig.ident)),
-                );
-                self.blocks.push(body_block);
-            }
-        } else {
-            // Extract complete function
-            let complete_block = self.create_ast_block(
-                AstBlockType::CompleteFunction,
-                start_line,
-                end_line,
-                Some(format!("Complete function: {}", func.sig.ident)),
-            );
-            self.blocks.push(complete_block);
-        }
-    }
-
-    /// Find the end line of a function signature
-    fn find_signature_end_line(&self, start_line: usize) -> usize {
-        if start_line == 0 || start_line > self.source_lines.len() {
-            return start_line;
-        }
-
-        let start_idx = start_line - 1;
-        for (idx, line) in self.source_lines[start_idx..].iter().enumerate() {
-            if line.trim_end().ends_with('{') {
-                return start_line + idx;
-            }
-        }
-
-        start_line
-    }
 }
 
 impl<'ast> Visit<'ast> for RawAstExtractor {

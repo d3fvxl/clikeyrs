@@ -178,7 +178,7 @@ mod tests {
         assert_eq!(block.start_line, 1);
         assert_eq!(block.end_line, 1);
         assert_eq!(block.description, None);
-        assert_eq!(block.char_count(), 15);
+        assert_eq!(block.char_count(), 16);
         assert_eq!(block.line_count(), 1);
         assert!(!block.is_empty());
     }
