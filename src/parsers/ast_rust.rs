@@ -379,45 +379,30 @@ impl<'ast> Visit<'ast> for RawAstExtractor {
 impl RawAstExtractor {
     /// Extract control blocks from a statement
     fn extract_control_blocks_from_stmt(&mut self, stmt: &Stmt) {
-        match stmt {
-            Stmt::Expr(expr, _) => {
-                self.extract_control_blocks_from_expr(expr);
-            }
-            _ => {}
+        if let Stmt::Expr(expr, _) = stmt {
+            self.extract_control_blocks_from_expr(expr);
         }
     }
 
     /// Extract control blocks from an expression
     fn extract_control_blocks_from_expr(&mut self, expr: &Expr) {
         match expr {
-            Expr::ForLoop(for_loop) => {
-                self.extract_for_loop(for_loop);
-            }
-            Expr::While(while_loop) => {
-                self.extract_while_loop(while_loop);
-            }
-            Expr::Loop(loop_expr) => {
-                self.extract_infinite_loop(loop_expr);
-            }
-            Expr::If(if_expr) => {
-                self.extract_if_statement(if_expr);
-            }
-            Expr::Match(match_expr) => {
-                self.extract_match_expression(match_expr);
-            }
+            Expr::ForLoop(for_loop) => self.extract_for_loop(for_loop),
+            Expr::While(while_loop) => self.extract_while_loop(while_loop),
+            Expr::Loop(loop_expr) => self.extract_infinite_loop(loop_expr),
+            Expr::If(if_expr) => self.extract_if_statement(if_expr),
+            Expr::Match(match_expr) => self.extract_match_expression(match_expr),
             _ => {}
         }
     }
 
-    /// Extract a for loop as a separate block
+    /// Extract a for loop as a compilable block
     fn extract_for_loop(&mut self, for_loop: &ExprForLoop) {
-        // Create a compilable function wrapper
         let loop_text = format!(
             "fn practice_for_loop() {{\n    {}\n}}",
             quote!(#for_loop).to_string()
         );
 
-        // Check max block size
         if let Some(max_size) = self.config.max_block_size {
             if loop_text.len() > max_size {
                 return;
@@ -438,15 +423,13 @@ impl RawAstExtractor {
         self.blocks.push(block);
     }
 
-    /// Extract a while loop as a separate block
+    /// Extract a while loop as a compilable block
     fn extract_while_loop(&mut self, while_loop: &ExprWhile) {
-        // Create a compilable function wrapper
         let loop_text = format!(
             "fn practice_while_loop() {{\n    {}\n}}",
             quote!(#while_loop).to_string()
         );
 
-        // Check max block size
         if let Some(max_size) = self.config.max_block_size {
             if loop_text.len() > max_size {
                 return;
@@ -467,15 +450,13 @@ impl RawAstExtractor {
         self.blocks.push(block);
     }
 
-    /// Extract an infinite loop as a separate block
+    /// Extract an infinite loop as a compilable block
     fn extract_infinite_loop(&mut self, loop_expr: &ExprLoop) {
-        // Create a compilable function wrapper
         let loop_text = format!(
             "fn practice_infinite_loop() {{\n    {}\n}}",
             quote!(#loop_expr).to_string()
         );
 
-        // Check max block size
         if let Some(max_size) = self.config.max_block_size {
             if loop_text.len() > max_size {
                 return;
@@ -496,15 +477,13 @@ impl RawAstExtractor {
         self.blocks.push(block);
     }
 
-    /// Extract an if statement as a separate block
+    /// Extract an if statement as a compilable block
     fn extract_if_statement(&mut self, if_expr: &ExprIf) {
-        // Create a compilable function wrapper
         let if_text = format!(
             "fn practice_if_statement() {{\n    {}\n}}",
             quote!(#if_expr).to_string()
         );
 
-        // Check max block size
         if let Some(max_size) = self.config.max_block_size {
             if if_text.len() > max_size {
                 return;
@@ -514,15 +493,15 @@ impl RawAstExtractor {
         let start_line = self.get_expr_start_line(&Expr::If(if_expr.clone()));
         let end_line = self.get_expr_end_line(&Expr::If(if_expr.clone()));
 
-        // Determine if it's an if-let statement
-        let block_type = match &*if_expr.cond {
-            Expr::Let(_) => AstBlockType::IfLetStatement,
-            _ => AstBlockType::IfStatement,
-        };
-
-        let description = match block_type {
-            AstBlockType::IfLetStatement => format!("If-let statement: {}", quote!(#if_expr.cond).to_string()),
-            _ => format!("If statement with condition: {}", quote!(#if_expr.cond).to_string()),
+        let (block_type, description) = match &*if_expr.cond {
+            Expr::Let(_) => (
+                AstBlockType::IfLetStatement,
+                format!("If-let statement: {}", quote!(#if_expr.cond).to_string()),
+            ),
+            _ => (
+                AstBlockType::IfStatement,
+                format!("If statement with condition: {}", quote!(#if_expr.cond).to_string()),
+            ),
         };
 
         let block = AstBlock::with_description(
@@ -536,15 +515,13 @@ impl RawAstExtractor {
         self.blocks.push(block);
     }
 
-    /// Extract a match expression as a separate block
+    /// Extract a match expression as a compilable block
     fn extract_match_expression(&mut self, match_expr: &ExprMatch) {
-        // Create a compilable function wrapper that returns the match result
         let match_text = format!(
             "fn practice_match_expression() -> i32 {{\n    {}\n}}",
             quote!(#match_expr).to_string()
         );
 
-        // Check max block size
         if let Some(max_size) = self.config.max_block_size {
             if match_text.len() > max_size {
                 return;
@@ -564,7 +541,6 @@ impl RawAstExtractor {
         );
         self.blocks.push(block);
 
-        // Extract individual match arms if configured
         if self.config.separate_match_arms {
             for arm in &match_expr.arms {
                 self.extract_match_arm(arm, match_expr);
@@ -572,24 +548,20 @@ impl RawAstExtractor {
         }
     }
 
-    /// Extract a match arm as a separate block
+    /// Extract a match arm as a compilable block
     fn extract_match_arm(&mut self, arm: &Arm, match_expr: &ExprMatch) {
-        // Create a compilable match expression with just this arm and a catch-all
         let arm_text = format!(
             "fn practice_match_arm() -> i32 {{\n    match {} {{\n        {},\n        _ => 0,\n    }}\n}}",
             quote!(#match_expr.expr).to_string(),
             quote!(#arm).to_string()
         );
 
-        // Check max block size
         if let Some(max_size) = self.config.max_block_size {
             if arm_text.len() > max_size {
                 return;
             }
         }
 
-        // For match arms, we'll use the same line range as the parent match for now
-        // In a more sophisticated implementation, we could parse spans more precisely
         let block = AstBlock::with_description(
             AstBlockType::MatchArm,
             Language::Rust,
@@ -601,22 +573,14 @@ impl RawAstExtractor {
         self.blocks.push(block);
     }
 
-
-
-    /// Get the starting line number for an expression
+    /// Get the starting line number for an expression (placeholder implementation)
     fn get_expr_start_line(&self, _expr: &Expr) -> usize {
-        // For now, use placeholder line numbers for control blocks
-        // In a more sophisticated implementation, we could parse the source text
-        // to find the actual line numbers
-        1
+        1 // TODO: Implement proper line number extraction from spans
     }
 
-    /// Get the ending line number for an expression
+    /// Get the ending line number for an expression (placeholder implementation)
     fn get_expr_end_line(&self, _expr: &Expr) -> usize {
-        // For now, use placeholder line numbers for control blocks
-        // In a more sophisticated implementation, we could parse the source text
-        // to find the actual line numbers
-        1
+        1 // TODO: Implement proper line number extraction from spans
     }
 }
 

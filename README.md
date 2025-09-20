@@ -39,15 +39,17 @@ Terminal-based typing trainer that uses professional AST (Abstract Syntax Tree) 
 
 ### AST Parser Features
 - **True Semantic Understanding**: Complete functions, function signatures, impl blocks, structs, enums
+- **Control Flow Block Extraction**: Loops, conditionals, and match expressions as compilable practice units
 - **Smart Block Separation**: Extracts both complete functions AND separate signatures for focused practice
-- **Professional Quality**: Uses `syn` crate for accurate Rust AST parsing
-- **Real-world Patterns**: Practice actual programming constructs with proper formatting
+- **Professional Quality**: Uses `syn` crate for accurate Rust AST parsing with deep expression analysis
+- **Real-world Patterns**: Practice actual programming constructs including control flow with proper formatting
 
 ### Professional Code Formatting
 - **Industry Standards**: Uses `prettyplease` for production-quality Rust formatting
 - **100% Success Rate**: All AST blocks get properly formatted (no "formatting needed" blocks)
 - **Consistent Style**: Proper indentation, spacing, punctuation, and line breaks
 - **Complete Functions**: Both signatures and full function bodies formatted consistently
+- **Compilable Control Blocks**: Control flow blocks wrapped in functions for proper formatting
 - **Language Extensible**: Framework supports adding formatters for new languages
 
 ### Extension Points
@@ -74,12 +76,14 @@ clikeyrs file.rs --seed 12345           # Reproducible shuffle with specific see
 - `--no-comments`: Exclude comment blocks
 - `--include-imports`: Include import/use statements
 
+**Note**: Control flow blocks (for/while/loop, if/if-let, match expressions) are automatically extracted for Rust files when using the AST parser. These blocks are formatted as compilable practice units.
+
 ## Enhanced Debug Mode Features
 
 The debug mode provides complete visibility into AST parsing and professional code formatting:
 
 ### Debug Output Shows:
-- **Extracted AST Blocks**: Function signatures, complete functions, structs, enums, impl blocks, etc.
+- **Extracted AST Blocks**: Function signatures, complete functions, structs, enums, impl blocks, control flow blocks, etc.
 - **Complete Source Code**: Full AST-tokenized blocks (no truncation or hiding)
 - **Professional Formatting**: Before/after comparison using `prettyplease` formatter
 - **Processing Statistics**: 100% formatting success rates, block counts, quality metrics
@@ -95,7 +99,7 @@ clikeyrs examples/sample.rs --debug-verbose   # Show all blocks with formatting 
 ```
 🔍 DEBUG MODE - Code Block Extraction & Formatting
 Language: Rust | Parser: AST | Formatter: prettyplease
-Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
+Extracted: 15 blocks | Formatted: 15 blocks | Success: 100%
 
  1. Function Signature | Lines 5-5 | 40 chars
     ┌─ Original Source:
@@ -113,12 +117,41 @@ Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
     │     println!();
     │ }
     └─ ✨ Formatting applied
+
+ 3. For Loop | Lines 1-1 | 95 chars
+    ┌─ Original Source:
+    │ fn practice_for_loop() {
+    │     for i in 0 .. 10 { println ! ("{}" , i) ; }
+    │ }
+    ├─ Formatted Output:
+    │ fn practice_for_loop() {
+    │     for i in 0..10 {
+    │         println!("{}", i);
+    │     }
+    │ }
+    └─ ✨ Formatting applied
+
+ 4. Match Expression | Lines 1-1 | 145 chars
+    ┌─ Original Source:
+    │ fn practice_match_expression() -> i32 {
+    │     match result { Ok (value) => value , Err (_) => 0 , }
+    │ }
+    ├─ Formatted Output:
+    │ fn practice_match_expression() -> i32 {
+    │     match result {
+    │         Ok(value) => value,
+    │         Err(_) => 0,
+    │     }
+    │ }
+    └─ ✨ Formatting applied
 ```
 
 ### Key Debug Improvements:
 - **100% Formatting Success**: All blocks now get properly formatted by `prettyplease`
 - **Function Signature Extraction**: Separate signature blocks for focused typing practice
+- **Control Flow Block Extraction**: Loops, conditionals, and match expressions as compilable units
 - **Complete Block Visibility**: No truncated "..." - see full source and formatted output
+- **Professional Control Block Formatting**: Control flow wrapped in functions for proper formatting
 - **Validation Ready**: Easily verify parsing accuracy and formatting quality
 - **Seed Reproducibility**: Use `--seed` to get identical block order for comparison testing
 
@@ -158,9 +191,11 @@ Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
 ### Full AST Support (Recommended)
 - **Rust**: Complete AST analysis + `prettyplease` formatting
   - Function signatures/bodies separated
+  - **Control flow blocks**: for/while/loop, if/if-let, match expressions
   - Impl block methods extracted individually  
   - Proper generic constraint formatting
   - Professional indentation and spacing
+  - Configurable match arm separation
 
 ### Fallback Support
 - **Python, JavaScript, Go**: Basic parsing with simple formatting
@@ -170,11 +205,13 @@ Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
 
 1. **Professional Quality**: Industry-standard code formatting with 100% success rate
 2. **Clean Separation**: AST extraction independent of formatting concerns
-3. **Complete Block Coverage**: Both function signatures and full implementations extracted
-4. **Optimal Practice**: Properly formatted code improves typing skill transfer  
-5. **Debug Transparency**: Full visibility into parsing and formatting pipeline
-6. **Reproducible Sessions**: Pseudo-random shuffle with configurable seeds for competitions
-7. **Maintainable**: Clean code with unused methods removed, SOLID architecture
-8. **Performance**: Efficient pipeline with smart caching and fallbacks
+3. **Complete Block Coverage**: Functions, control flow, and all language constructs extracted
+4. **Compilable Practice Units**: Control blocks wrapped as valid, formattable Rust code
+5. **Optimal Practice**: Properly formatted code improves typing skill transfer  
+6. **Debug Transparency**: Full visibility into parsing and formatting pipeline
+7. **Reproducible Sessions**: Pseudo-random shuffle with configurable seeds for competitions
+8. **Maintainable**: Clean code with unused methods removed, SOLID architecture
+9. **Performance**: Efficient pipeline with smart caching and fallbacks
+10. **Configurable Extraction**: Fine-grained control over which block types to practice
 
 Each module has detailed README.md with implementation patterns, constraints, and extension guidelines for development and maintenance.
