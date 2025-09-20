@@ -406,6 +406,9 @@ mod tests {
 
         // Should have session start time
         assert!(state.session_start.is_some());
+
+        // Add small delay to ensure measurable duration
+        std::thread::sleep(Duration::from_millis(1));
         assert!(state.active_session_duration() > Duration::ZERO);
 
         // Pause and check timing
