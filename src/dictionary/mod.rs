@@ -287,7 +287,7 @@ impl DictionaryStats {
 
     /// Check if the dictionary has enough content for training
     pub fn has_sufficient_content(&self) -> bool {
-        self.total_blocks >= 10 && self.total_characters >= 200
+        self.total_blocks >= 3 && self.total_characters >= 50
     }
 }
 

@@ -123,8 +123,8 @@ impl Default for ParsingConfig {
             include_comments: true,
             include_imports: false,
             extract_descriptions: true,
-            default_min_block_size: 10,
-            default_max_block_size: 100,
+            default_min_block_size: 15,
+            default_max_block_size: 200,
             supported_languages: vec![
                 Language::Rust,
                 Language::Python,

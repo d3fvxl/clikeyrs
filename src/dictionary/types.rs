@@ -34,8 +34,8 @@ impl Default for SessionConfig {
         Self {
             max_duration: None,
             block_limit: None,
-            min_block_size: Some(10),
-            max_block_size: Some(100),
+            min_block_size: Some(15),
+            max_block_size: Some(200),
             include_comments: true,
             include_imports: false,
             shuffle_blocks: true,

@@ -224,6 +224,48 @@ impl ModernTerminalTrainer {
                                 self.update_statistics(typing_position, &errors, duration);
                             }
                         }
+                        Event::Key(KeyEvent { code: KeyCode::Tab, .. }) => {
+                            if typing_position < content_chars.len() {
+                                // Start timer on first input
+                                if block_start_time.is_none() {
+                                    block_start_time = Some(Instant::now());
+                                }
+
+                                let expected_char = content_chars[typing_position];
+                                let is_correct = expected_char == '\t';
+
+                                if !is_correct {
+                                    errors.push(typing_position);
+                                }
+
+                                typing_position += 1;
+
+                                // Update statistics with block time if started, otherwise use zero duration
+                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
+                                self.update_statistics(typing_position, &errors, duration);
+                            }
+                        }
+                        Event::Key(KeyEvent { code: KeyCode::Enter, .. }) => {
+                            if typing_position < content_chars.len() {
+                                // Start timer on first input
+                                if block_start_time.is_none() {
+                                    block_start_time = Some(Instant::now());
+                                }
+
+                                let expected_char = content_chars[typing_position];
+                                let is_correct = expected_char == '\n';
+
+                                if !is_correct {
+                                    errors.push(typing_position);
+                                }
+
+                                typing_position += 1;
+
+                                // Update statistics with block time if started, otherwise use zero duration
+                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
+                                self.update_statistics(typing_position, &errors, duration);
+                            }
+                        }
                         Event::Key(KeyEvent { code: KeyCode::Backspace, .. }) => {
                             if typing_position > 0 {
                                 typing_position -= 1;
@@ -400,95 +442,115 @@ impl ModernTerminalTrainer {
         errors: &[usize],
         theme: &Theme,
     ) {
-        // No borders - clean, minimal design
-        let inner_area = area;
-
-        // Create styled text with better centering for borderless design
+        // Find minimum indentation to normalize
         let content_lines: Vec<&str> = content.lines().collect();
+        let min_indent = content_lines.iter()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| {
+                line.chars().take_while(|&ch| ch == '\t' || ch == ' ').count()
+            })
+            .min()
+            .unwrap_or(0);
+
+        // Create styled text with normalized indentation and centering
         let mut lines = Vec::new();
         let mut char_index = 0;
 
-        // Calculate available dimensions - full area since no borders
-        let available_width = inner_area.width.saturating_sub(4) as usize; // Minimal margin
-        let available_height = inner_area.height as usize;
+        // Calculate dimensions for centering
+        let available_width = area.width.saturating_sub(4) as usize;
+        let available_height = area.height as usize;
 
-        // Find the maximum line length for horizontal centering
-        let max_line_length = content_lines.iter()
-            .map(|line| line.chars().count())
+        // Find max display line length after removing common indentation
+        let max_display_length = content_lines.iter()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    0
+                } else {
+                    // Convert tabs to 4 spaces for length calculation
+                    line.chars().skip(min_indent)
+                        .map(|ch| if ch == '\t' { 4 } else { 1 })
+                        .sum::<usize>()
+                }
+            })
             .max()
             .unwrap_or(0);
 
-        // Process each line with proper character index tracking
-        for (line_idx, line_text) in content_lines.iter().enumerate() {
-            let mut current_line = Vec::new();
-            let line_chars: Vec<char> = line_text.chars().collect();
+        // Calculate horizontal padding for centering
+        let horizontal_padding = if available_width > max_display_length {
+            (available_width - max_display_length) / 2
+        } else {
+            1
+        };
 
-            // Calculate horizontal padding for centering
-            let line_length = line_chars.len();
-            let horizontal_padding = if available_width > max_line_length && available_width > line_length {
-                (available_width - max_line_length) / 2
-            } else {
-                1 // Minimal padding for borderless design
-            };
+        for line_text in content_lines {
+            let mut line_spans = Vec::new();
 
-            // Add leading padding spaces for centering
+
+            // Add horizontal padding for centering
             for _ in 0..horizontal_padding {
-                current_line.push(Span::styled(" ", Style::default()));
+                line_spans.push(Span::styled(" ", Style::default()));
             }
 
             // Process each character in the line
-            for &ch in &line_chars {
+            for (line_char_index, ch) in line_text.chars().enumerate() {
                 let style = if char_index < typing_position {
-                    // Already typed
                     if errors.contains(&char_index) {
                         theme.typography.code.error
                     } else {
                         theme.typography.code.correct
                     }
                 } else if char_index == typing_position {
-                    // Current position - make it very visible with enhanced styling
                     theme.typography.code.cursor
-                        .add_modifier(ratatui::style::Modifier::BOLD)
-                        .add_modifier(ratatui::style::Modifier::REVERSED)
-                        .add_modifier(ratatui::style::Modifier::UNDERLINED)
                 } else {
-                    // Not yet typed
                     theme.typography.code.pending
                 };
 
-                current_line.push(Span::styled(ch.to_string(), style));
+                // Skip leading indentation for display, but still count for position
+                if line_char_index >= min_indent || line_text.trim().is_empty() {
+                    if ch == '\t' {
+                        line_spans.push(Span::styled("    ", style));
+                    } else {
+                        line_spans.push(Span::styled(ch.to_string(), style));
+                    }
+                }
+
                 char_index += 1;
             }
 
-            lines.push(Line::from(current_line));
+            lines.push(Line::from(line_spans));
 
-            // Account for newline character except for the last line
-            if line_idx < content_lines.len() - 1 {
+            // Account for newline character (except for last line)
+            if char_index < content.chars().count() {
                 char_index += 1;
             }
         }
 
-        // Calculate vertical centering - perfect centering for borderless design
+        // Calculate vertical centering
         let content_height = lines.len();
         let vertical_padding = if available_height > content_height {
-            // Perfect centering
             (available_height - content_height) / 2
         } else {
-            0 // No padding if content exceeds area
+            0
         };
 
-        // Add empty lines at the top for vertical centering
+        // Add empty lines for vertical centering
         let mut centered_lines = Vec::new();
         for _ in 0..vertical_padding {
             centered_lines.push(Line::from(vec![Span::styled("", Style::default())]));
         }
         centered_lines.extend(lines);
 
-        let paragraph = Paragraph::new(Text::from(centered_lines))
+        // Ensure we have content to display
+        if centered_lines.is_empty() {
+            centered_lines.push(Line::from(vec![Span::styled(" ", theme.typography.code.cursor)]));
+        }
+
+        let text = Text::from(centered_lines);
+        let paragraph = Paragraph::new(text)
             .alignment(Alignment::Left)
             .wrap(ratatui::widgets::Wrap { trim: false });
 
-        frame.render_widget(paragraph, inner_area);
+        frame.render_widget(paragraph, area);
     }
 
     /// Render statistics panel (static version)

@@ -51,11 +51,11 @@ impl ParseConfig {
     /// Create a new parse configuration with defaults
     pub fn new() -> Self {
         Self {
-            max_block_size: 100,
+            max_block_size: 200,
             include_comments: true,
             include_imports: true,
             extract_descriptions: true,
-            min_block_size: 5,
+            min_block_size: 15,
             block_granularity: BlockGranularity::default(),
             preserve_signatures: true,
             extract_method_chains: false,
@@ -66,11 +66,11 @@ impl ParseConfig {
     /// Create a configuration optimized for beginners (smaller blocks)
     pub fn beginner() -> Self {
         Self {
-            max_block_size: 50,
+            max_block_size: 120,
             include_comments: false,
             include_imports: false,
             extract_descriptions: true,
-            min_block_size: 5,
+            min_block_size: 10,
             block_granularity: BlockGranularity::Statement,
             preserve_signatures: true,
             extract_method_chains: false,
@@ -86,11 +86,11 @@ impl ParseConfig {
     /// Create a configuration optimized for advanced users (larger blocks)
     pub fn advanced() -> Self {
         Self {
-            max_block_size: 200,
+            max_block_size: 300,
             include_comments: true,
             include_imports: true,
             extract_descriptions: true,
-            min_block_size: 10,
+            min_block_size: 20,
             block_granularity: BlockGranularity::Module,
             preserve_signatures: false, // Advanced users practice complete functions
             extract_method_chains: true,

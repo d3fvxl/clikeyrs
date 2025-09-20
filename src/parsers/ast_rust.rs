@@ -3,9 +3,10 @@
 use crate::core::{Language, SemanticBlock, SemanticBlockType, Token, TokenType};
 use crate::parsers::traits::{LanguageParser, ParseConfig, ParseResult, ParseStats, SyntaxHighlighter, HighlightStyle, BlockGranularity};
 use crate::Result;
-use syn::{File, Item};
+use syn::{File, Item, Stmt, Expr, ItemFn, ItemStruct, ItemEnum, ItemImpl, ImplItem};
 use syn::visit::Visit;
 use quote::ToTokens;
+
 
 /// AST-based Rust parser that provides semantic understanding of code structure
 pub struct AstRustParser {
@@ -19,10 +20,34 @@ impl Default for AstRustParser {
 }
 
 impl AstRustParser {
-    /// Create a new AST Rust parser
+    /// Create a new Rust AST parser
     pub fn new() -> Self {
         Self {}
     }
+
+    /// Extract blocks using comprehensive AST-based analysis
+    fn extract_ast_blocks(&self, source: &str, config: &ParseConfig) -> Result<Vec<SemanticBlock>> {
+        // Parse the source into AST
+        let syntax_tree = syn::parse_file(source)?;
+
+        // Use AST visitor to extract semantic blocks
+        let mut extractor = AstBlockExtractor::new(source, config.clone());
+        extractor.visit_file(&syntax_tree);
+
+        // If we didn't get enough blocks, fall back to item-level extraction
+        if extractor.blocks.len() < 3 {
+            let mut item_extractor = ItemExtractor::new(source, config.clone());
+            item_extractor.visit_file(&syntax_tree);
+
+            // If item extractor produced more blocks, use those instead
+            if item_extractor.blocks.len() > extractor.blocks.len() {
+                return Ok(item_extractor.blocks);
+            }
+        }
+
+        Ok(extractor.blocks)
+    }
+
 
     /// Parse source code into a syn AST
     fn parse_ast(&self, source: &str) -> Result<File> {
@@ -127,7 +152,7 @@ impl AstRustParser {
             },
             Item::Use(_) => {
                 if config.include_imports {
-                    let block = self.extract_use_block(item, source);
+                    let block = self.extract_generic_block(item, source);
                     if let Some(block) = block {
                         blocks.push(block);
                     }
@@ -251,7 +276,7 @@ impl AstRustParser {
             return None;
         }
 
-        let signature_text = sig_lines.join("\n").trim().to_string();
+        let signature_text = sig_lines.join("\n");
         if signature_text.is_empty() {
             return None;
         }
@@ -351,13 +376,13 @@ impl AstRustParser {
         blocks
     }
 
-    /// Split lines into logical chunks respecting code structure
+    /// Split lines into logical chunks respecting code structure - NEVER break if-else chains
     fn split_into_logical_chunks(&self, lines: &[String], max_size: usize) -> Vec<String> {
         let mut chunks = Vec::new();
         let mut current_chunk = Vec::new();
         let mut current_size = 0;
 
-        for line in lines {
+        for (i, line) in lines.iter().enumerate() {
             let line_size = line.len() + 1; // +1 for newline
 
             // If adding this line would exceed max_size, finalize current chunk
@@ -370,13 +395,29 @@ impl AstRustParser {
             current_chunk.push(line.clone());
             current_size += line_size;
 
-            // Also break at natural boundaries (empty lines, end of statements)
-            if line.trim().is_empty() || line.trim().ends_with(';') || line.trim().ends_with('}') {
-                if current_size >= max_size / 2 { // Only break if chunk is reasonably sized
-                    chunks.push(current_chunk.join("\n"));
-                    current_chunk.clear();
-                    current_size = 0;
+            let trimmed = line.trim();
+
+            // Check if we can safely break after this line
+            let mut can_break = false;
+
+            // Safe to break after complete statements
+            if trimmed.is_empty() || trimmed.ends_with(';') || trimmed.ends_with('}') {
+                // But NEVER break if-else chains
+                if i + 1 < lines.len() {
+                    let next_line = lines[i + 1].trim();
+                    if !next_line.starts_with("else") {
+                        can_break = true;
+                    }
+                } else {
+                    can_break = true;
                 }
+            }
+
+            // Break at natural complete boundaries if chunk is reasonably sized
+            if can_break && current_size >= max_size / 2 {
+                chunks.push(current_chunk.join("\n"));
+                current_chunk.clear();
+                current_size = 0;
             }
         }
 
@@ -607,6 +648,417 @@ impl AstRustParser {
     }
 }
 
+/// AST visitor that extracts complete semantic blocks using proper AST traversal
+struct AstBlockExtractor {
+    source: String,
+    config: ParseConfig,
+    blocks: Vec<SemanticBlock>,
+    source_lines: Vec<String>,
+}
+
+impl AstBlockExtractor {
+    fn new(source: &str, config: ParseConfig) -> Self {
+        Self {
+            source: source.to_string(),
+            config,
+            blocks: Vec::new(),
+            source_lines: source.lines().map(|s| s.to_string()).collect(),
+        }
+    }
+
+    /// Extract source text for a syntax node preserving original formatting
+    fn extract_node_source(&self, node: &dyn ToTokens) -> String {
+        // Get the formatted version to extract key identifiers
+        let formatted = quote::ToTokens::to_token_stream(node).to_string();
+
+        // Try to find the original source by matching semantic patterns
+        if let Some(original) = self.find_original_by_pattern(&formatted) {
+            original
+        } else {
+            // Fallback: return formatted but improve readability
+            formatted
+                .replace(" { ", " {\n\t")
+                .replace(" ; ", ";\n\t")
+                .replace(" } ", "\n}")
+        }
+    }
+
+    /// Find original source by semantic pattern matching
+    fn find_original_by_pattern(&self, formatted: &str) -> Option<String> {
+        // Extract function/struct/enum name and keywords
+        let tokens: Vec<&str> = formatted.split_whitespace().collect();
+        if tokens.len() < 2 {
+            return None;
+        }
+
+        let keyword = tokens[0]; // "fn", "struct", "enum", "impl", etc.
+        let identifier = if tokens.len() > 1 { tokens[1] } else { return None; };
+
+        // Search for the construct in original source lines
+        for (start_line, line) in self.source_lines.iter().enumerate() {
+            if line.contains(keyword) && line.contains(identifier) {
+                return self.extract_complete_construct_from_line(start_line);
+            }
+        }
+
+        None
+    }
+
+    /// Extract complete construct starting from a specific line
+    fn extract_complete_construct_from_line(&self, start_line: usize) -> Option<String> {
+        if start_line >= self.source_lines.len() {
+            return None;
+        }
+
+        let mut lines = Vec::new();
+        let mut brace_depth = 0;
+        let mut paren_depth = 0;
+        let mut found_opening_brace = false;
+
+        for i in start_line..self.source_lines.len() {
+            let line = &self.source_lines[i];
+            lines.push(line.clone());
+
+            // Track nesting depth to find complete constructs
+            for ch in line.chars() {
+                match ch {
+                    '{' => {
+                        brace_depth += 1;
+                        found_opening_brace = true;
+                    },
+                    '}' => {
+                        brace_depth -= 1;
+                    },
+                    '(' => paren_depth += 1,
+                    ')' => paren_depth -= 1,
+                    _ => {}
+                }
+            }
+
+            // Check if we've completed a construct
+            if found_opening_brace && brace_depth == 0 {
+                return Some(lines.join("\n"));
+            }
+
+            // For single-line constructs (like simple expressions)
+            if !found_opening_brace && (line.ends_with(';') || line.ends_with(',')) && paren_depth == 0 {
+                return Some(lines.join("\n"));
+            }
+
+            // Safety: don't extract more than 100 lines
+            if lines.len() > 100 {
+                break;
+            }
+        }
+
+        // Return what we have if we didn't find a clean boundary
+        if !lines.is_empty() {
+            Some(lines.join("\n"))
+        } else {
+            None
+        }
+    }
+
+    /// Create a semantic block from a syntax node
+    fn create_block(&mut self, source: String, token_type: TokenType, block_type: SemanticBlockType) {
+        if source.trim().is_empty() || source.len() > self.config.max_block_size {
+            return;
+        }
+
+        // Normalize indentation by removing common leading whitespace
+        let normalized_source = self.normalize_indentation(&source);
+
+        let token = Token::new(
+            normalized_source,
+            token_type,
+            1,
+            0,
+            Language::Rust,
+        );
+
+        self.blocks.push(SemanticBlock::new(vec![token], block_type));
+    }
+
+    /// Remove common leading whitespace/tabs from all lines
+    fn normalize_indentation(&self, source: &str) -> String {
+        let lines: Vec<&str> = source.lines().collect();
+        if lines.is_empty() {
+            return source.to_string();
+        }
+
+        // Find the minimum indentation (common leading whitespace)
+        let min_indent = lines
+            .iter()
+            .filter(|line| !line.trim().is_empty()) // Ignore empty lines
+            .map(|line| {
+                line.chars()
+                    .take_while(|ch| *ch == ' ' || *ch == '\t')
+                    .count()
+            })
+            .min()
+            .unwrap_or(0);
+
+        if min_indent == 0 {
+            return source.to_string();
+        }
+
+        // Remove the common indentation from all lines
+        let normalized_lines: Vec<String> = lines
+            .iter()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    // Keep empty lines as-is
+                    line.to_string()
+                } else {
+                    // Remove the common leading whitespace
+                    line.chars().skip(min_indent).collect()
+                }
+            })
+            .collect();
+
+        normalized_lines.join("\n")
+    }
+}
+
+impl<'ast> Visit<'ast> for AstBlockExtractor {
+    fn visit_item_fn(&mut self, node: &'ast ItemFn) {
+        match self.config.block_granularity {
+            BlockGranularity::Module | BlockGranularity::Function => {
+                // Extract complete function as one block
+                let source = self.extract_node_source(node);
+                self.create_block(source, TokenType::Function, SemanticBlockType::CompleteFunction);
+            },
+            BlockGranularity::Statement | BlockGranularity::Expression => {
+                // Extract signature separately if requested
+                if self.config.preserve_signatures {
+                    let sig_source = format!("{} {}",
+                        quote::ToTokens::to_token_stream(&node.vis).to_string(),
+                        quote::ToTokens::to_token_stream(&node.sig).to_string()
+                    );
+                    self.create_block(sig_source, TokenType::Function, SemanticBlockType::FunctionSignature);
+                }
+
+                // Extract function body statements
+                self.visit_block(&node.block);
+            }
+        }
+    }
+
+    fn visit_stmt(&mut self, node: &'ast Stmt) {
+        let source = self.extract_node_source(node);
+
+        // Only create blocks for meaningful statements
+        match node {
+            Stmt::Local(_) => {
+                // Variable declarations
+                self.create_block(source, TokenType::Declaration, SemanticBlockType::DeclarationGroup);
+            },
+            Stmt::Item(_) => {
+                // Nested items (functions, structs, etc.)
+                syn::visit::visit_stmt(self, node);
+            },
+            Stmt::Expr(expr, _) => {
+                // Expression statements - handle control flow specially
+                match expr {
+                    Expr::If(_) | Expr::Match(_) | Expr::Loop(_) | Expr::ForLoop(_) | Expr::While(_) => {
+                        self.create_block(source, TokenType::Control, SemanticBlockType::ControlFlow);
+                        // Don't visit children - we want the complete construct
+                        return;
+                    },
+                    _ => {
+                        self.create_block(source, TokenType::Identifier, SemanticBlockType::Expression);
+                    }
+                }
+            },
+            Stmt::Macro(_) => {
+                // Macro statements
+                self.create_block(source, TokenType::Keyword, SemanticBlockType::Expression);
+            }
+        }
+    }
+
+    fn visit_item_struct(&mut self, node: &'ast ItemStruct) {
+        let source = self.extract_node_source(node);
+        self.create_block(source, TokenType::Type, SemanticBlockType::TypeDefinition);
+    }
+
+    fn visit_item_enum(&mut self, node: &'ast ItemEnum) {
+        let source = self.extract_node_source(node);
+        self.create_block(source, TokenType::Type, SemanticBlockType::TypeDefinition);
+    }
+
+    fn visit_item_impl(&mut self, node: &'ast ItemImpl) {
+        match self.config.block_granularity {
+            BlockGranularity::Module => {
+                // Extract complete impl block
+                let source = self.extract_node_source(node);
+                self.create_block(source, TokenType::Type, SemanticBlockType::ImplBlock);
+            },
+            _ => {
+                // Extract individual methods
+                for item in &node.items {
+                    if let ImplItem::Fn(method) = item {
+                        let method_source = self.extract_node_source(method);
+                        self.create_block(method_source, TokenType::Function, SemanticBlockType::MethodDefinition);
+                    }
+                }
+            }
+        }
+    }
+
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        if self.config.include_imports {
+            let source = self.extract_node_source(node);
+            self.create_block(source, TokenType::Import, SemanticBlockType::ImportGroup);
+        }
+    }
+}
+
+/// Fallback visitor that extracts items when AST visitor produces too few blocks
+struct ItemExtractor {
+    source: String,
+    config: ParseConfig,
+    blocks: Vec<SemanticBlock>,
+}
+
+impl ItemExtractor {
+    fn new(source: &str, config: ParseConfig) -> Self {
+        Self {
+            source: source.to_string(),
+            config,
+            blocks: Vec::new(),
+        }
+    }
+
+    fn extract_node_source(&self, node: &dyn ToTokens) -> String {
+        // For ItemExtractor, we'll use formatted output with basic formatting
+        let formatted = quote::ToTokens::to_token_stream(node).to_string();
+
+        // Apply basic formatting to make it more readable while preserving structure
+        formatted
+            .replace(" { ", " {\n\t")
+            .replace(" ; ", ";\n\t")
+            .replace(" } ", "\n}")
+            .replace("{ ", "{\n\t")
+            .replace("; ", ";\n\t")
+    }
+
+    fn create_block(&mut self, source: String, token_type: TokenType, block_type: SemanticBlockType) {
+        if source.trim().is_empty() {
+            return;
+        }
+
+        // Normalize indentation by removing common leading whitespace
+        let normalized_source = self.normalize_indentation(&source);
+
+        // Split large blocks while preserving semantic boundaries
+        if normalized_source.len() > self.config.max_block_size {
+            self.split_large_block(normalized_source, token_type, block_type);
+            return;
+        }
+
+        let token = Token::new(normalized_source, token_type, 1, 0, Language::Rust);
+        self.blocks.push(SemanticBlock::new(vec![token], block_type));
+    }
+
+    fn split_large_block(&mut self, source: String, token_type: TokenType, block_type: SemanticBlockType) {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut current_chunk = Vec::new();
+        let mut current_size = 0;
+
+        for line in lines {
+            let line_size = line.len() + 1;
+
+            if current_size + line_size > self.config.max_block_size && !current_chunk.is_empty() {
+                let chunk_source = current_chunk.join("\n");
+                let token = Token::new(chunk_source, token_type, 1, 0, Language::Rust);
+                self.blocks.push(SemanticBlock::new(vec![token], block_type));
+
+                current_chunk.clear();
+                current_size = 0;
+            }
+
+            current_chunk.push(line);
+            current_size += line_size;
+        }
+
+        if !current_chunk.is_empty() {
+            let chunk_source = current_chunk.join("\n");
+            let token = Token::new(chunk_source, token_type, 1, 0, Language::Rust);
+            self.blocks.push(SemanticBlock::new(vec![token], block_type));
+        }
+    }
+
+    /// Remove common leading whitespace/tabs from all lines
+    fn normalize_indentation(&self, source: &str) -> String {
+        let lines: Vec<&str> = source.lines().collect();
+        if lines.is_empty() {
+            return source.to_string();
+        }
+
+        // Find the minimum indentation (common leading whitespace)
+        let min_indent = lines
+            .iter()
+            .filter(|line| !line.trim().is_empty()) // Ignore empty lines
+            .map(|line| {
+                line.chars()
+                    .take_while(|ch| *ch == ' ' || *ch == '\t')
+                    .count()
+            })
+            .min()
+            .unwrap_or(0);
+
+        if min_indent == 0 {
+            return source.to_string();
+        }
+
+        // Remove the common indentation from all lines
+        let normalized_lines: Vec<String> = lines
+            .iter()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    // Keep empty lines as-is
+                    line.to_string()
+                } else {
+                    // Remove the common leading whitespace
+                    line.chars().skip(min_indent).collect()
+                }
+            })
+            .collect();
+
+        normalized_lines.join("\n")
+    }
+}
+
+impl<'ast> Visit<'ast> for ItemExtractor {
+    fn visit_item_fn(&mut self, node: &'ast ItemFn) {
+        let source = self.extract_node_source(node);
+        self.create_block(source, TokenType::Function, SemanticBlockType::CompleteFunction);
+    }
+
+    fn visit_item_struct(&mut self, node: &'ast ItemStruct) {
+        let source = self.extract_node_source(node);
+        self.create_block(source, TokenType::Type, SemanticBlockType::TypeDefinition);
+    }
+
+    fn visit_item_enum(&mut self, node: &'ast ItemEnum) {
+        let source = self.extract_node_source(node);
+        self.create_block(source, TokenType::Type, SemanticBlockType::TypeDefinition);
+    }
+
+    fn visit_item_impl(&mut self, node: &'ast ItemImpl) {
+        let source = self.extract_node_source(node);
+        self.create_block(source, TokenType::Type, SemanticBlockType::ImplBlock);
+    }
+
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        if self.config.include_imports {
+            let source = self.extract_node_source(node);
+            self.create_block(source, TokenType::Import, SemanticBlockType::ImportGroup);
+        }
+    }
+}
+
 impl LanguageParser for AstRustParser {
     fn supported_language(&self) -> Language {
         Language::Rust
@@ -615,11 +1067,8 @@ impl LanguageParser for AstRustParser {
     fn parse_source(&self, source: &str, config: ParseConfig) -> Result<ParseResult> {
         let mut stats = ParseStats::new();
 
-        // Parse the source into AST
-        let file = self.parse_ast(source)?;
-
-        // Extract semantic blocks based on configuration
-        let blocks = self.extract_semantic_blocks(&file, source, &config)?;
+        // Use comprehensive AST-based block extraction
+        let blocks = self.extract_ast_blocks(source, &config)?;
 
         // For token extraction, we'll create simple tokens from the blocks
         let mut all_tokens = Vec::new();

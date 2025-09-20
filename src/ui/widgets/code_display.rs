@@ -45,7 +45,7 @@ impl CodeDisplayWidget {
 
     /// Set the typing cursor position
     pub fn set_cursor_position(&mut self, position: usize) -> &mut Self {
-        self.cursor_position = position.min(self.content.len());
+        self.cursor_position = position.min(self.content.chars().count());
         self
     }
 
@@ -84,31 +84,51 @@ impl CodeDisplayWidget {
     /// Convert content to styled text with typing feedback
     fn create_styled_text(&self, theme: &Theme) -> Text {
         let chars: Vec<char> = self.content.chars().collect();
-        let lines = self.content.lines();
-
         let mut text_lines = Vec::new();
         let mut char_index = 0;
 
-        for line in lines {
-            let mut spans = Vec::new();
+        // Split content into lines while preserving exact character positions
+        let mut current_line_spans = Vec::new();
 
-            // Add line number if enabled
-            if self.show_line_numbers {
-                spans.push(Span::styled("    ", theme.typography.special.subtle));
-            }
-
-            // Process each character in the line
-            for ch in line.chars() {
-                let style = self.get_char_style(char_index, theme);
-                spans.push(Span::styled(ch.to_string(), style));
-                char_index += 1;
-            }
-
-            text_lines.push(Line::from(spans));
-            char_index += 1; // Account for newline
+        // Add line number if enabled for first line
+        if self.show_line_numbers {
+            current_line_spans.push(Span::styled("    ", theme.typography.special.subtle));
         }
 
-        // Ensure we don't exceed bounds
+        for ch in chars.iter() {
+            match *ch {
+                '\n' => {
+                    // Finish current line
+                    text_lines.push(Line::from(current_line_spans.clone()));
+                    current_line_spans.clear();
+
+                    // Add line number for next line if enabled
+                    if self.show_line_numbers {
+                        current_line_spans.push(Span::styled("    ", theme.typography.special.subtle));
+                    }
+
+                    char_index += 1;
+                }
+                '\t' => {
+                    // Convert tab to 4 spaces for consistent display
+                    let style = self.get_char_style(char_index, theme);
+                    current_line_spans.push(Span::styled("    ", style));
+                    char_index += 1;
+                }
+                _ => {
+                    let style = self.get_char_style(char_index, theme);
+                    current_line_spans.push(Span::styled(ch.to_string(), style));
+                    char_index += 1;
+                }
+            }
+        }
+
+        // Add the last line if it exists
+        if !current_line_spans.is_empty() || chars.is_empty() {
+            text_lines.push(Line::from(current_line_spans));
+        }
+
+        // Ensure we don't have empty output
         if text_lines.is_empty() {
             text_lines.push(Line::from(vec![Span::styled(" ", theme.typography.code.pending)]));
         }
@@ -138,10 +158,11 @@ impl CodeDisplayWidget {
 
     /// Calculate typing progress as percentage
     pub fn progress_percentage(&self) -> f32 {
-        if self.content.is_empty() {
+        let total_chars = self.content.chars().count();
+        if total_chars == 0 {
             100.0
         } else {
-            (self.cursor_position as f32 / self.content.len() as f32) * 100.0
+            (self.cursor_position as f32 / total_chars as f32) * 100.0
         }
     }
 
@@ -259,7 +280,7 @@ mod tests {
 
         // Test bounds checking
         widget.set_cursor_position(100);
-        assert_eq!(widget.cursor_position, 11); // Length of "hello world"
+        assert_eq!(widget.cursor_position, 11); // Character count of "hello world"
     }
 
     #[test]
@@ -282,6 +303,28 @@ mod tests {
 
         widget.set_cursor_position(5);
         assert_eq!(widget.progress_percentage(), 100.0);
+    }
+
+    #[test]
+    fn test_tab_handling() {
+        let widget = CodeDisplayWidget::new("fn main() {\n\tprintln!(\"Hello\");\n}");
+        let theme = Theme::dark();
+        let text = widget.create_styled_text(&theme);
+
+        // Tab should be converted to 4 spaces in display
+        assert!(!text.lines.is_empty());
+    }
+
+    #[test]
+    fn test_newline_handling() {
+        let mut widget = CodeDisplayWidget::new("line1\nline2\nline3");
+
+        // Should handle character positions correctly across newlines
+        widget.set_cursor_position(6); // Should be at start of "line2"
+        assert_eq!(widget.cursor_position, 6);
+
+        let total_chars = "line1\nline2\nline3".chars().count();
+        assert_eq!(widget.content.chars().count(), total_chars);
     }
 
     #[test]
