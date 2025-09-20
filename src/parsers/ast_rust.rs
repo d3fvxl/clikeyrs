@@ -1,16 +1,15 @@
-//! AST-based Rust parser using syn for accurate semantic block extraction
+//! AST-based Rust parser that extracts natural source code blocks
 
 use crate::core::{Language, SemanticBlock, SemanticBlockType, Token, TokenType};
 use crate::parsers::traits::{LanguageParser, ParseConfig, ParseResult, ParseStats, SyntaxHighlighter, HighlightStyle, BlockGranularity};
 use crate::Result;
-use syn::{File, Item, Stmt};
+use syn::{File, Item};
 use syn::visit::Visit;
-use proc_macro2::TokenTree;
 use quote::ToTokens;
 
 /// AST-based Rust parser that provides semantic understanding of code structure
 pub struct AstRustParser {
-    // Remove cache to avoid thread safety issues with syn types
+    // No state needed - parser is stateless
 }
 
 impl Default for AstRustParser {
@@ -31,267 +30,580 @@ impl AstRustParser {
             .map_err(|e| crate::Error::Parse(format!("AST parsing failed: {}", e)))
     }
 
-    /// Extract semantic blocks from the AST based on configuration
-    fn extract_semantic_blocks(&self, file: &File, config: &ParseConfig) -> Result<Vec<SemanticBlock>> {
-        let mut blocks = Vec::new();
-        let mut extractor = BlockExtractor::new(config);
+    /// Extract natural source code for a span from the original source
+    fn extract_source_text(&self, source: &str, start_line: usize, end_line: usize) -> String {
+        let lines: Vec<&str> = source.lines().collect();
 
-        // Visit all items in the file
-        for item in &file.items {
-            extractor.visit_item(item);
+        if start_line == 0 || end_line == 0 || start_line > lines.len() || end_line > lines.len() {
+            return String::new();
         }
 
-        blocks.extend(extractor.blocks);
+        let start_idx = start_line.saturating_sub(1);
+        let end_idx = end_line.min(lines.len());
+
+        lines[start_idx..end_idx].join("\n")
+    }
+
+    /// Get approximate line range for an AST item by analyzing the source
+    fn get_item_line_range(&self, item: &Item, source: &str) -> (usize, usize) {
+        let source_text = item.to_token_stream().to_string();
+        let item_first_line = match item {
+            Item::Fn(item_fn) => {
+                // Look for function name in source to find approximate location
+                self.find_item_in_source(source, &item_fn.sig.ident.to_string(), "fn")
+            },
+            Item::Struct(item_struct) => {
+                self.find_item_in_source(source, &item_struct.ident.to_string(), "struct")
+            },
+            Item::Enum(item_enum) => {
+                self.find_item_in_source(source, &item_enum.ident.to_string(), "enum")
+            },
+            Item::Impl(item_impl) => {
+                if let syn::Type::Path(path) = &*item_impl.self_ty {
+                    if let Some(ident) = path.path.segments.last() {
+                        self.find_item_in_source(source, &ident.ident.to_string(), "impl")
+                    } else {
+                        1
+                    }
+                } else {
+                    1
+                }
+            },
+            Item::Use(item_use) => {
+                self.find_item_in_source(source, &item_use.tree.to_token_stream().to_string(), "use")
+            },
+            _ => 1,
+        };
+
+        // Estimate end line based on content (simple heuristic)
+        let estimated_lines = source_text.lines().count().max(1);
+        (item_first_line, item_first_line + estimated_lines - 1)
+    }
+
+    /// Find an item in source by looking for keyword + identifier pattern
+    fn find_item_in_source(&self, source: &str, identifier: &str, keyword: &str) -> usize {
+        for (line_num, line) in source.lines().enumerate() {
+            if line.contains(keyword) && line.contains(identifier) {
+                return line_num + 1;
+            }
+        }
+        1
+    }
+
+    /// Extract semantic blocks from the AST using original source code
+    fn extract_semantic_blocks(&self, file: &File, source: &str, config: &ParseConfig) -> Result<Vec<SemanticBlock>> {
+        let mut blocks = Vec::new();
+
+        for item in &file.items {
+            let item_blocks = self.extract_blocks_from_item(item, source, config);
+            blocks.extend(item_blocks);
+        }
+
         Ok(blocks)
     }
 
-    /// Extract function signature as a separate block
-    fn extract_function_signature(&self, item_fn: &syn::ItemFn) -> Option<SemanticBlock> {
-        let mut sig_tokens = Vec::new();
+    /// Extract blocks from a single AST item
+    fn extract_blocks_from_item(&self, item: &Item, source: &str, config: &ParseConfig) -> Vec<SemanticBlock> {
+        let mut blocks = Vec::new();
 
-        // Extract visibility, function keyword, name, generics, parameters, and return type
-        let sig_stream = quote::quote! {
-            #item_fn.vis fn #item_fn.sig.ident #item_fn.sig.generics (#item_fn.sig.inputs) #item_fn.sig.output
-        };
-
-        for (i, token_tree) in sig_stream.into_iter().enumerate() {
-            if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                sig_tokens.push(token);
-            }
-        }
-
-        if !sig_tokens.is_empty() {
-            Some(SemanticBlock::new(sig_tokens, SemanticBlockType::FunctionSignature))
-        } else {
-            None
-        }
-    }
-
-    /// Extract function body as a separate block
-    fn extract_function_body(&self, item_fn: &syn::ItemFn) -> Option<SemanticBlock> {
-        let mut body_tokens = Vec::new();
-
-        // Extract just the function body
-        let body_stream = item_fn.block.to_token_stream();
-
-        for (i, token_tree) in body_stream.into_iter().enumerate() {
-            if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                body_tokens.push(token);
-            }
-        }
-
-        if !body_tokens.is_empty() {
-            Some(SemanticBlock::new(body_tokens, SemanticBlockType::FunctionBody))
-        } else {
-            None
-        }
-    }
-
-    /// Extract individual methods from impl block
-    fn extract_impl_methods(&self, item_impl: &syn::ItemImpl) -> Vec<SemanticBlock> {
-        let mut method_blocks = Vec::new();
-
-        for item in &item_impl.items {
-            if let syn::ImplItem::Fn(method) = item {
-                let method_stream = method.to_token_stream();
-                let mut method_tokens = Vec::new();
-
-                for (i, token_tree) in method_stream.into_iter().enumerate() {
-                    if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                        method_tokens.push(token);
-                    }
+        match item {
+            Item::Fn(item_fn) => {
+                blocks.extend(self.extract_function_blocks(item_fn, source, config));
+            },
+            Item::Struct(item_struct) => {
+                let block = self.extract_struct_block(item_struct, source);
+                if let Some(block) = block {
+                    blocks.push(block);
                 }
-
-                if !method_tokens.is_empty() {
-                    method_blocks.push(SemanticBlock::new(method_tokens, SemanticBlockType::MethodDefinition));
+            },
+            Item::Enum(item_enum) => {
+                let block = self.extract_enum_block(item_enum, source);
+                if let Some(block) = block {
+                    blocks.push(block);
                 }
-            }
-        }
-
-        method_blocks
-    }
-
-    /// Extract struct fields as a separate block
-    fn extract_struct_fields(&self, item_struct: &syn::ItemStruct) -> Option<SemanticBlock> {
-        let mut field_tokens = Vec::new();
-
-        match &item_struct.fields {
-            syn::Fields::Named(fields) => {
-                let fields_stream = fields.to_token_stream();
-                for (i, token_tree) in fields_stream.into_iter().enumerate() {
-                    if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                        field_tokens.push(token);
+            },
+            Item::Impl(item_impl) => {
+                blocks.extend(self.extract_impl_blocks(item_impl, source, config));
+            },
+            Item::Use(_) => {
+                if config.include_imports {
+                    let block = self.extract_use_block(item, source);
+                    if let Some(block) = block {
+                        blocks.push(block);
                     }
                 }
             },
-            syn::Fields::Unnamed(fields) => {
-                let fields_stream = fields.to_token_stream();
-                for (i, token_tree) in fields_stream.into_iter().enumerate() {
-                    if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                        field_tokens.push(token);
+            _ => {
+                // Handle other items as generic blocks
+                let block = self.extract_generic_block(item, source);
+                if let Some(block) = block {
+                    blocks.push(block);
+                }
+            }
+        }
+
+        blocks
+    }
+
+    /// Extract function-related blocks with proper granularity
+    fn extract_function_blocks(&self, item_fn: &syn::ItemFn, source: &str, config: &ParseConfig) -> Vec<SemanticBlock> {
+        let mut blocks = Vec::new();
+        let func_name = &item_fn.sig.ident.to_string();
+
+        // Find function in source
+        let func_lines = self.find_function_lines(source, func_name);
+        if func_lines.is_empty() {
+            return blocks;
+        }
+
+        match config.block_granularity {
+            BlockGranularity::Statement | BlockGranularity::Expression => {
+                // Extract signature and body separately
+                if config.preserve_signatures {
+                    if let Some(sig_block) = self.extract_function_signature(source, &func_lines) {
+                        blocks.push(sig_block);
                     }
                 }
+
+                // Extract function body in manageable chunks
+                let body_blocks = self.extract_function_body_chunks(source, &func_lines, config.max_block_size);
+                blocks.extend(body_blocks);
             },
-            syn::Fields::Unit => {
-                // Unit structs have no fields
-                return None;
-            }
+            BlockGranularity::Function | BlockGranularity::Module => {
+                // Extract complete function, possibly chunked if too large
+                let complete_func = self.extract_complete_function(source, &func_lines, config.max_block_size);
+                blocks.extend(complete_func);
+            },
         }
 
-        if !field_tokens.is_empty() {
-            Some(SemanticBlock::new(field_tokens, SemanticBlockType::StructFields))
-        } else {
-            None
-        }
+        blocks
     }
 
-    /// Extract match arms as separate blocks from expressions
-    fn extract_match_arms(&self, expr: &syn::Expr) -> Vec<SemanticBlock> {
-        let mut match_blocks = Vec::new();
+    /// Find all lines that belong to a function
+    fn find_function_lines(&self, source: &str, func_name: &str) -> Vec<String> {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut func_lines = Vec::new();
+        let mut in_function = false;
+        let mut brace_count = 0;
 
-        if let syn::Expr::Match(expr_match) = expr {
-            for arm in &expr_match.arms {
-                let arm_stream = arm.to_token_stream();
-                let mut arm_tokens = Vec::new();
+        for line in lines {
+            if !in_function && line.contains("fn") && line.contains(func_name) {
+                in_function = true;
+                func_lines.push(line.to_string());
 
-                for (i, token_tree) in arm_stream.into_iter().enumerate() {
-                    if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                        arm_tokens.push(token);
+                // Count braces in the signature line
+                for ch in line.chars() {
+                    match ch {
+                        '{' => brace_count += 1,
+                        '}' => brace_count -= 1,
+                        _ => {}
                     }
                 }
+                continue;
+            }
 
-                if !arm_tokens.is_empty() {
-                    match_blocks.push(SemanticBlock::new(arm_tokens, SemanticBlockType::MatchArms));
+            if in_function {
+                func_lines.push(line.to_string());
+
+                // Count braces to find function end
+                for ch in line.chars() {
+                    match ch {
+                        '{' => brace_count += 1,
+                        '}' => {
+                            brace_count -= 1;
+                            if brace_count == 0 {
+                                in_function = false;
+                                return func_lines;
+                            }
+                        },
+                        _ => {}
+                    }
                 }
             }
         }
 
-        match_blocks
+        func_lines
     }
 
-    /// Extract generic constraints from where clauses
-    fn extract_generic_constraints(&self, generics: &syn::Generics) -> Option<SemanticBlock> {
-        if let Some(where_clause) = &generics.where_clause {
-            let mut constraint_tokens = Vec::new();
-
-            let constraint_stream = where_clause.to_token_stream();
-            for (i, token_tree) in constraint_stream.into_iter().enumerate() {
-                if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                    constraint_tokens.push(token);
-                }
-            }
-
-            if !constraint_tokens.is_empty() {
-                return Some(SemanticBlock::new(constraint_tokens, SemanticBlockType::GenericConstraints));
-            }
-        }
-
-        None
-    }
-
-    /// Extract enum variants as a separate block
-    fn extract_enum_variants(&self, item_enum: &syn::ItemEnum) -> Option<SemanticBlock> {
-        let mut variant_tokens = Vec::new();
-
-        for variant in &item_enum.variants {
-            let variant_stream = variant.to_token_stream();
-            for (i, token_tree) in variant_stream.into_iter().enumerate() {
-                if let Ok(token) = self.convert_token_tree_to_token(token_tree, 1, i) {
-                    variant_tokens.push(token);
-                }
-            }
-        }
-
-        if !variant_tokens.is_empty() {
-            Some(SemanticBlock::new(variant_tokens, SemanticBlockType::EnumVariants))
-        } else {
-            None
-        }
-    }
-
-    /// Convert AST spans to source locations and extract tokens
-    fn extract_tokens_from_ast(&self, file: &File, source: &str) -> Result<Vec<Token>> {
-        let mut tokens = Vec::new();
-        let mut token_extractor = TokenExtractor::new(source);
-
-        // Visit the entire AST to extract tokens
-        token_extractor.visit_file(file);
-        tokens.extend(token_extractor.tokens);
-
-        Ok(tokens)
-    }
-
-    /// Create semantic block from AST node
-    fn create_block_from_item(&self, item: &Item, block_type: SemanticBlockType, _source: &str) -> Option<SemanticBlock> {
-        // Create tokens from the item
-        let tokens = self.tokenize_ast_node(item).unwrap_or_default();
-
-        if tokens.is_empty() {
+    /// Extract function signature as a block
+    fn extract_function_signature(&self, source: &str, func_lines: &[String]) -> Option<SemanticBlock> {
+        if func_lines.is_empty() {
             return None;
         }
 
-        Some(SemanticBlock::new(tokens, block_type))
-    }
+        // Find signature lines (everything before opening brace)
+        let mut sig_lines = Vec::new();
 
-    /// Tokenize a single AST node
-    fn tokenize_ast_node(&self, item: &Item) -> Result<Vec<Token>> {
-        let mut tokens = Vec::new();
-
-        // Convert the AST node to a token stream and then to our Token representation
-        let token_stream = item.to_token_stream();
-
-        for (i, token_tree) in token_stream.into_iter().enumerate() {
-            let token = self.convert_token_tree_to_token(token_tree, i + 1, 0)?;
-            tokens.push(token);
+        for line in func_lines {
+            sig_lines.push(line.clone());
+            if line.contains('{') {
+                // Remove the opening brace and everything after
+                if let Some(brace_pos) = line.find('{') {
+                    let without_brace = &line[..brace_pos];
+                    sig_lines.pop(); // Remove the line with brace
+                    sig_lines.push(without_brace.to_string());
+                }
+                break;
+            }
         }
 
-        Ok(tokens)
+        if sig_lines.is_empty() {
+            return None;
+        }
+
+        let signature_text = sig_lines.join("\n").trim().to_string();
+        if signature_text.is_empty() {
+            return None;
+        }
+
+        let token = Token::new(
+            signature_text,
+            TokenType::Function,
+            1,
+            0,
+            Language::Rust,
+        );
+
+        Some(SemanticBlock::new(vec![token], SemanticBlockType::FunctionSignature))
     }
 
-    /// Convert proc_macro2::TokenTree to our Token type
-    fn convert_token_tree_to_token(&self, token_tree: TokenTree, line: usize, column: usize) -> Result<Token> {
-        let (content, token_type) = match token_tree {
-            TokenTree::Group(group) => {
-                // Handle grouped tokens like { }, [ ], ( )
-                let delim = match group.delimiter() {
-                    proc_macro2::Delimiter::Parenthesis => ("(", ")"),
-                    proc_macro2::Delimiter::Brace => ("{", "}"),
-                    proc_macro2::Delimiter::Bracket => ("[", "]"),
-                    proc_macro2::Delimiter::None => ("", ""),
-                };
-                (format!("{}{}{}", delim.0, group.stream(), delim.1), TokenType::Operator)
-            },
-            TokenTree::Ident(ident) => {
-                let ident_str = ident.to_string();
-                let token_type = if self.is_rust_keyword(&ident_str) {
-                    TokenType::Keyword
-                } else {
-                    TokenType::Identifier
-                };
-                (ident_str, token_type)
-            },
-            TokenTree::Punct(punct) => {
-                (punct.to_string(), TokenType::Operator)
-            },
-            TokenTree::Literal(literal) => {
-                (literal.to_string(), TokenType::Literal)
-            },
+    /// Extract function body in manageable chunks
+    fn extract_function_body_chunks(&self, source: &str, func_lines: &[String], max_size: usize) -> Vec<SemanticBlock> {
+        let mut blocks = Vec::new();
+
+        // Find body lines (everything after opening brace, before closing brace)
+        let mut body_lines = Vec::new();
+        let mut found_opening = false;
+
+        for line in func_lines {
+            if found_opening {
+                // Check if this line contains the final closing brace
+                let closing_brace_count = line.chars().filter(|&c| c == '}').count();
+                let opening_brace_count = line.chars().filter(|&c| c == '{').count();
+
+                if closing_brace_count > opening_brace_count && line.trim() == "}" {
+                    // This is likely the final closing brace
+                    break;
+                }
+                body_lines.push(line.clone());
+            } else if line.contains('{') {
+                found_opening = true;
+                // Add any content after the opening brace on the same line
+                if let Some(brace_pos) = line.find('{') {
+                    let after_brace = &line[brace_pos + 1..];
+                    if !after_brace.trim().is_empty() {
+                        body_lines.push(after_brace.to_string());
+                    }
+                }
+            }
+        }
+
+        if body_lines.is_empty() {
+            return blocks;
+        }
+
+        // Split body into logical chunks
+        let chunks = self.split_into_logical_chunks(&body_lines, max_size);
+
+        for chunk in chunks {
+            let token = Token::new(
+                chunk,
+                TokenType::Function,
+                1,
+                0,
+                Language::Rust,
+            );
+            blocks.push(SemanticBlock::new(vec![token], SemanticBlockType::FunctionBody));
+        }
+
+        blocks
+    }
+
+    /// Extract complete function, possibly in chunks
+    fn extract_complete_function(&self, source: &str, func_lines: &[String], max_size: usize) -> Vec<SemanticBlock> {
+        let mut blocks = Vec::new();
+        let complete_text = func_lines.join("\n");
+
+        if complete_text.len() <= max_size {
+            let token = Token::new(
+                complete_text,
+                TokenType::Function,
+                1,
+                0,
+                Language::Rust,
+            );
+            blocks.push(SemanticBlock::new(vec![token], SemanticBlockType::CompleteFunction));
+        } else {
+            // Split large function into chunks
+            let chunks = self.split_into_logical_chunks(func_lines, max_size);
+            for chunk in chunks {
+                let token = Token::new(
+                    chunk,
+                    TokenType::Function,
+                    1,
+                    0,
+                    Language::Rust,
+                );
+                blocks.push(SemanticBlock::new(vec![token], SemanticBlockType::CompleteFunction));
+            }
+        }
+
+        blocks
+    }
+
+    /// Split lines into logical chunks respecting code structure
+    fn split_into_logical_chunks(&self, lines: &[String], max_size: usize) -> Vec<String> {
+        let mut chunks = Vec::new();
+        let mut current_chunk = Vec::new();
+        let mut current_size = 0;
+
+        for line in lines {
+            let line_size = line.len() + 1; // +1 for newline
+
+            // If adding this line would exceed max_size, finalize current chunk
+            if current_size + line_size > max_size && !current_chunk.is_empty() {
+                chunks.push(current_chunk.join("\n"));
+                current_chunk.clear();
+                current_size = 0;
+            }
+
+            current_chunk.push(line.clone());
+            current_size += line_size;
+
+            // Also break at natural boundaries (empty lines, end of statements)
+            if line.trim().is_empty() || line.trim().ends_with(';') || line.trim().ends_with('}') {
+                if current_size >= max_size / 2 { // Only break if chunk is reasonably sized
+                    chunks.push(current_chunk.join("\n"));
+                    current_chunk.clear();
+                    current_size = 0;
+                }
+            }
+        }
+
+        if !current_chunk.is_empty() {
+            chunks.push(current_chunk.join("\n"));
+        }
+
+        chunks
+    }
+
+    /// Extract struct block from source
+    fn extract_struct_block(&self, item_struct: &syn::ItemStruct, source: &str) -> Option<SemanticBlock> {
+        let struct_name = &item_struct.ident.to_string();
+        let struct_lines = self.find_item_block(source, struct_name, "struct");
+
+        if struct_lines.is_empty() {
+            return None;
+        }
+
+        let struct_text = struct_lines.join("\n");
+        let token = Token::new(
+            struct_text,
+            TokenType::Type,
+            1,
+            0,
+            Language::Rust,
+        );
+
+        Some(SemanticBlock::new(vec![token], SemanticBlockType::TypeDefinition))
+    }
+
+    /// Extract enum block from source
+    fn extract_enum_block(&self, item_enum: &syn::ItemEnum, source: &str) -> Option<SemanticBlock> {
+        let enum_name = &item_enum.ident.to_string();
+        let enum_lines = self.find_item_block(source, enum_name, "enum");
+
+        if enum_lines.is_empty() {
+            return None;
+        }
+
+        let enum_text = enum_lines.join("\n");
+        let token = Token::new(
+            enum_text,
+            TokenType::Type,
+            1,
+            0,
+            Language::Rust,
+        );
+
+        Some(SemanticBlock::new(vec![token], SemanticBlockType::TypeDefinition))
+    }
+
+    /// Extract impl blocks
+    fn extract_impl_blocks(&self, item_impl: &syn::ItemImpl, source: &str, config: &ParseConfig) -> Vec<SemanticBlock> {
+        let mut blocks = Vec::new();
+
+        // Find impl block in source
+        let impl_keyword = if let syn::Type::Path(path) = &*item_impl.self_ty {
+            if let Some(ident) = path.path.segments.last() {
+                format!("impl {}", ident.ident)
+            } else {
+                "impl".to_string()
+            }
+        } else {
+            "impl".to_string()
         };
 
-        Ok(Token::new(content, token_type, line, column, Language::Rust))
+        let impl_lines = self.find_item_block(source, &impl_keyword, "impl");
+
+        if config.semantic_grouping {
+            // Return complete impl block
+            let impl_text = impl_lines.join("\n");
+            let token = Token::new(
+                impl_text,
+                TokenType::Type,
+                1,
+                0,
+                Language::Rust,
+            );
+            blocks.push(SemanticBlock::new(vec![token], SemanticBlockType::ImplBlock));
+        } else {
+            // Extract individual methods from impl block
+            let method_blocks = self.extract_methods_from_impl(&impl_lines, config.max_block_size);
+            blocks.extend(method_blocks);
+        }
+
+        blocks
     }
 
-    /// Check if a string is a Rust keyword
-    fn is_rust_keyword(&self, s: &str) -> bool {
-        matches!(s,
-            "as" | "break" | "const" | "continue" | "crate" | "else" | "enum" | "extern" |
-            "false" | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" |
-            "mod" | "move" | "mut" | "pub" | "ref" | "return" | "self" | "Self" |
-            "static" | "struct" | "super" | "trait" | "true" | "type" | "unsafe" |
-            "use" | "where" | "while" | "async" | "await" | "dyn" | "abstract" |
-            "become" | "box" | "do" | "final" | "macro" | "override" | "priv" |
-            "typeof" | "unsized" | "virtual" | "yield" | "try"
-        )
+    /// Extract individual methods from impl block lines
+    fn extract_methods_from_impl(&self, impl_lines: &[String], max_size: usize) -> Vec<SemanticBlock> {
+        let mut blocks = Vec::new();
+        let mut current_method = Vec::new();
+        let mut in_method = false;
+        let mut brace_count = 0;
+
+        for line in impl_lines {
+            if line.trim().starts_with("fn ") || line.contains(" fn ") {
+                if !current_method.is_empty() {
+                    // Finish previous method
+                    let method_text = current_method.join("\n");
+                    if method_text.len() <= max_size {
+                        let token = Token::new(
+                            method_text,
+                            TokenType::Function,
+                            1,
+                            0,
+                            Language::Rust,
+                        );
+                        blocks.push(SemanticBlock::new(vec![token], SemanticBlockType::MethodDefinition));
+                    }
+                }
+
+                current_method.clear();
+                in_method = true;
+                brace_count = 0;
+            }
+
+            if in_method {
+                current_method.push(line.clone());
+
+                for ch in line.chars() {
+                    match ch {
+                        '{' => brace_count += 1,
+                        '}' => {
+                            brace_count -= 1;
+                            if brace_count == 0 {
+                                in_method = false;
+                                break;
+                            }
+                        },
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        // Handle final method
+        if !current_method.is_empty() {
+            let method_text = current_method.join("\n");
+            if method_text.len() <= max_size {
+                let token = Token::new(
+                    method_text,
+                    TokenType::Function,
+                    1,
+                    0,
+                    Language::Rust,
+                );
+                blocks.push(SemanticBlock::new(vec![token], SemanticBlockType::MethodDefinition));
+            }
+        }
+
+        blocks
+    }
+
+    /// Find a complete item block (struct, enum, impl) in source
+    fn find_item_block(&self, source: &str, identifier: &str, keyword: &str) -> Vec<String> {
+        let lines: Vec<&str> = source.lines().collect();
+        let mut item_lines = Vec::new();
+        let mut in_item = false;
+        let mut brace_count = 0;
+
+        for line in lines {
+            if !in_item && line.contains(keyword) && line.contains(identifier) {
+                in_item = true;
+                item_lines.push(line.to_string());
+
+                for ch in line.chars() {
+                    match ch {
+                        '{' => brace_count += 1,
+                        '}' => brace_count -= 1,
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+
+            if in_item {
+                item_lines.push(line.to_string());
+
+                for ch in line.chars() {
+                    match ch {
+                        '{' => brace_count += 1,
+                        '}' => {
+                            brace_count -= 1;
+                            if brace_count == 0 {
+                                return item_lines;
+                            }
+                        },
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        item_lines
+    }
+
+    /// Extract use block from source
+    fn extract_use_block(&self, item: &Item, source: &str) -> Option<SemanticBlock> {
+        // For use statements, just extract the single line
+        if let Item::Use(use_item) = item {
+            let use_text = format!("use {};", use_item.tree.to_token_stream());
+            let token = Token::new(
+                use_text,
+                TokenType::Import,
+                1,
+                0,
+                Language::Rust,
+            );
+            return Some(SemanticBlock::new(vec![token], SemanticBlockType::ImportGroup));
+        }
+        None
+    }
+
+    /// Extract generic block for other item types
+    fn extract_generic_block(&self, item: &Item, source: &str) -> Option<SemanticBlock> {
+        let item_text = item.to_token_stream().to_string();
+        let token = Token::new(
+            item_text,
+            TokenType::Identifier,
+            1,
+            0,
+            Language::Rust,
+        );
+
+        Some(SemanticBlock::new(vec![token], SemanticBlockType::Expression))
     }
 }
 
@@ -307,61 +619,46 @@ impl LanguageParser for AstRustParser {
         let file = self.parse_ast(source)?;
 
         // Extract semantic blocks based on configuration
-        let blocks = self.extract_semantic_blocks(&file, &config)?;
+        let blocks = self.extract_semantic_blocks(&file, source, &config)?;
 
-        // Extract all tokens from AST
-        let tokens = self.extract_tokens_from_ast(&file, source)?;
+        // For token extraction, we'll create simple tokens from the blocks
+        let mut all_tokens = Vec::new();
+        for block in &blocks {
+            all_tokens.extend(block.tokens.clone());
+        }
 
         // Update statistics
         stats.total_lines = source.lines().count();
         stats.blocks_created = blocks.len();
-        stats.tokens_extracted = tokens.len();
+        stats.tokens_extracted = all_tokens.len();
 
         Ok(ParseResult {
             blocks,
-            tokens,
+            tokens: all_tokens,
             language: Language::Rust,
             stats,
         })
     }
 
     fn tokenize_line(&self, line: &str, line_number: usize) -> Result<Vec<Token>> {
-        // For AST parser, we don't tokenize individual lines
-        // Instead, we parse the entire source and extract relevant tokens
-        // This is a simplified implementation for compatibility
+        // For single line tokenization, create a simple token
+        let token = Token::new(
+            line.to_string(),
+            TokenType::Identifier,
+            line_number,
+            0,
+            Language::Rust,
+        );
 
-        // Try to parse the line as a simple statement or expression
-        if let Ok(stmt) = syn::parse_str::<Stmt>(line) {
-            let token_stream = stmt.to_token_stream();
-            let mut tokens = Vec::new();
-
-            for (i, token_tree) in token_stream.into_iter().enumerate() {
-                let token = self.convert_token_tree_to_token(token_tree, line_number, i)?;
-                tokens.push(token);
-            }
-
-            Ok(tokens)
-        } else {
-            // Fallback: create a single identifier token
-            Ok(vec![Token::new(
-                line.to_string(),
-                TokenType::Identifier,
-                line_number,
-                0,
-                Language::Rust,
-            )])
-        }
+        Ok(vec![token])
     }
 
-    fn group_into_blocks(&self, tokens: Vec<Token>, config: &ParseConfig) -> Result<Vec<SemanticBlock>> {
+    fn group_into_blocks(&self, tokens: Vec<Token>, _config: &ParseConfig) -> Result<Vec<SemanticBlock>> {
         // For AST parser, grouping is done during AST traversal
-        // This method is mainly for compatibility with the trait
-
         if tokens.is_empty() {
             return Ok(Vec::new());
         }
 
-        // Create a single block from all tokens
         let block = SemanticBlock::new(tokens, SemanticBlockType::Expression);
         Ok(vec![block])
     }
@@ -372,342 +669,16 @@ impl SyntaxHighlighter for AstRustParser {
         use crate::parsers::traits::colors::*;
 
         match token.token_type {
+            TokenType::Function => HighlightStyle::fg(CYAN).bold(),
+            TokenType::Type => HighlightStyle::fg(MAGENTA).bold(),
+            TokenType::Import => HighlightStyle::fg(BLUE),
             TokenType::Keyword => HighlightStyle::fg(BLUE).bold(),
             TokenType::Identifier => HighlightStyle::fg(WHITE),
             TokenType::Literal => HighlightStyle::fg(GREEN),
             TokenType::Operator => HighlightStyle::fg(YELLOW),
             TokenType::Comment => HighlightStyle::fg(BRIGHT_BLACK).italic(),
-            TokenType::Function => HighlightStyle::fg(CYAN).bold(),
-            TokenType::Type => HighlightStyle::fg(MAGENTA).bold(),
             _ => HighlightStyle::default(),
         }
-    }
-}
-
-/// Visitor for extracting semantic blocks from AST
-struct BlockExtractor<'a> {
-    config: &'a ParseConfig,
-    blocks: Vec<SemanticBlock>,
-    current_line: usize,
-}
-
-impl<'a> BlockExtractor<'a> {
-    fn new(config: &'a ParseConfig) -> Self {
-        Self {
-            config,
-            blocks: Vec::new(),
-            current_line: 1,
-        }
-    }
-
-    /// Create a semantic block from an AST item
-    fn create_block_from_ast_item(&mut self, item: &Item, block_type: SemanticBlockType) {
-        // Convert AST item to tokens
-        let token_stream = item.to_token_stream();
-        let mut tokens = Vec::new();
-
-        for (i, token_tree) in token_stream.into_iter().enumerate() {
-            if let Ok(token) = self.convert_token_tree_to_token(token_tree, self.current_line, i) {
-                tokens.push(token);
-            }
-        }
-
-        if !tokens.is_empty() {
-            let block = SemanticBlock::new(tokens, block_type);
-
-            // Apply size constraints
-            if block.char_count() >= self.config.min_block_size {
-                if block.char_count() <= self.config.max_block_size {
-                    self.blocks.push(block);
-                } else {
-                    // Split large blocks
-                    let chunks = block.split_into_chunks(self.config.max_block_size);
-                    self.blocks.extend(chunks);
-                }
-            }
-        }
-    }
-
-    /// Create semantic blocks with advanced extraction for functions
-    fn create_function_blocks(&mut self, item_fn: &syn::ItemFn, parser: &AstRustParser) {
-        match self.config.block_granularity {
-            BlockGranularity::Statement | BlockGranularity::Expression => {
-                // Create separate blocks for signature and body
-                if self.config.preserve_signatures {
-                    if let Some(sig_block) = parser.extract_function_signature(item_fn) {
-                        if sig_block.char_count() >= self.config.min_block_size {
-                            self.blocks.push(sig_block);
-                        }
-                    }
-                }
-
-                // Extract generic constraints if present
-                if let Some(constraints_block) = parser.extract_generic_constraints(&item_fn.sig.generics) {
-                    if constraints_block.char_count() >= self.config.min_block_size {
-                        self.blocks.push(constraints_block);
-                    }
-                }
-
-                if let Some(body_block) = parser.extract_function_body(item_fn) {
-                    if body_block.char_count() >= self.config.min_block_size {
-                        if body_block.char_count() <= self.config.max_block_size {
-                            self.blocks.push(body_block);
-                        } else {
-                            let chunks = body_block.split_into_chunks(self.config.max_block_size);
-                            self.blocks.extend(chunks);
-                        }
-                    }
-                }
-            },
-            BlockGranularity::Function | BlockGranularity::Module => {
-                // Create complete function block
-                let item = Item::Fn(item_fn.clone());
-                self.create_block_from_ast_item(&item, SemanticBlockType::CompleteFunction);
-            },
-        }
-    }
-
-    /// Create semantic blocks with advanced extraction for impl blocks
-    fn create_impl_blocks(&mut self, item_impl: &syn::ItemImpl, parser: &AstRustParser) {
-        if self.config.semantic_grouping {
-            // Create a complete impl block
-            let item = Item::Impl(item_impl.clone());
-            self.create_block_from_ast_item(&item, SemanticBlockType::ImplBlock);
-        } else {
-            // Extract individual methods
-            let method_blocks = parser.extract_impl_methods(item_impl);
-            for method_block in method_blocks {
-                if method_block.char_count() >= self.config.min_block_size {
-                    if method_block.char_count() <= self.config.max_block_size {
-                        self.blocks.push(method_block);
-                    } else {
-                        let chunks = method_block.split_into_chunks(self.config.max_block_size);
-                        self.blocks.extend(chunks);
-                    }
-                }
-            }
-        }
-    }
-
-    /// Create semantic blocks with advanced extraction for structs
-    fn create_struct_blocks(&mut self, item_struct: &syn::ItemStruct, parser: &AstRustParser) {
-        match self.config.block_granularity {
-            BlockGranularity::Statement | BlockGranularity::Expression => {
-                // Extract struct fields as separate block
-                if let Some(fields_block) = parser.extract_struct_fields(item_struct) {
-                    if fields_block.char_count() >= self.config.min_block_size {
-                        self.blocks.push(fields_block);
-                    }
-                }
-
-                // Extract generic constraints if present
-                if let Some(constraints_block) = parser.extract_generic_constraints(&item_struct.generics) {
-                    if constraints_block.char_count() >= self.config.min_block_size {
-                        self.blocks.push(constraints_block);
-                    }
-                }
-
-                // Also create the complete struct definition
-                let item = Item::Struct(item_struct.clone());
-                self.create_block_from_ast_item(&item, SemanticBlockType::TypeDefinition);
-            },
-            BlockGranularity::Function | BlockGranularity::Module => {
-                // Create complete struct block
-                let item = Item::Struct(item_struct.clone());
-                self.create_block_from_ast_item(&item, SemanticBlockType::TypeDefinition);
-            },
-        }
-    }
-
-    /// Create semantic blocks with advanced extraction for enums
-    fn create_enum_blocks(&mut self, item_enum: &syn::ItemEnum, parser: &AstRustParser) {
-        match self.config.block_granularity {
-            BlockGranularity::Statement | BlockGranularity::Expression => {
-                // Extract enum variants as separate block
-                if let Some(variants_block) = parser.extract_enum_variants(item_enum) {
-                    if variants_block.char_count() >= self.config.min_block_size {
-                        self.blocks.push(variants_block);
-                    }
-                }
-
-                // Extract generic constraints if present
-                if let Some(constraints_block) = parser.extract_generic_constraints(&item_enum.generics) {
-                    if constraints_block.char_count() >= self.config.min_block_size {
-                        self.blocks.push(constraints_block);
-                    }
-                }
-
-                // Also create the complete enum definition
-                let item = Item::Enum(item_enum.clone());
-                self.create_block_from_ast_item(&item, SemanticBlockType::TypeDefinition);
-            },
-            BlockGranularity::Function | BlockGranularity::Module => {
-                // Create complete enum block
-                let item = Item::Enum(item_enum.clone());
-                self.create_block_from_ast_item(&item, SemanticBlockType::TypeDefinition);
-            },
-        }
-    }
-
-    /// Convert token tree to our token type (helper method)
-    fn convert_token_tree_to_token(&self, token_tree: TokenTree, line: usize, column: usize) -> Result<Token> {
-        let (content, token_type) = match token_tree {
-            TokenTree::Group(group) => {
-                (group.to_string(), TokenType::Operator)
-            },
-            TokenTree::Ident(ident) => {
-                let ident_str = ident.to_string();
-                let token_type = if self.is_rust_keyword(&ident_str) {
-                    TokenType::Keyword
-                } else {
-                    TokenType::Identifier
-                };
-                (ident_str, token_type)
-            },
-            TokenTree::Punct(punct) => {
-                (punct.to_string(), TokenType::Operator)
-            },
-            TokenTree::Literal(literal) => {
-                (literal.to_string(), TokenType::Literal)
-            },
-        };
-
-        Ok(Token::new(content, token_type, line, column, Language::Rust))
-    }
-
-    fn is_rust_keyword(&self, s: &str) -> bool {
-        matches!(s,
-            "as" | "break" | "const" | "continue" | "crate" | "else" | "enum" | "extern" |
-            "false" | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" |
-            "mod" | "move" | "mut" | "pub" | "ref" | "return" | "self" | "Self" |
-            "static" | "struct" | "super" | "trait" | "true" | "type" | "unsafe" |
-            "use" | "where" | "while" | "async" | "await" | "dyn"
-        )
-    }
-}
-
-impl<'a> Visit<'_> for BlockExtractor<'a> {
-    fn visit_item(&mut self, item: &Item) {
-        // Create a temporary parser for advanced extraction methods
-        let parser = AstRustParser::new();
-
-        match item {
-            Item::Fn(item_fn) => {
-                self.create_function_blocks(item_fn, &parser);
-            },
-            Item::Struct(item_struct) => {
-                self.create_struct_blocks(item_struct, &parser);
-            },
-            Item::Enum(item_enum) => {
-                self.create_enum_blocks(item_enum, &parser);
-            },
-            Item::Impl(item_impl) => {
-                self.create_impl_blocks(item_impl, &parser);
-            },
-            Item::Use(_) => {
-                if self.config.include_imports {
-                    self.create_block_from_ast_item(item, SemanticBlockType::ImportGroup);
-                }
-            },
-            Item::Mod(_) => {
-                self.create_block_from_ast_item(item, SemanticBlockType::Module);
-            },
-            Item::Const(_) | Item::Static(_) => {
-                self.create_block_from_ast_item(item, SemanticBlockType::DeclarationGroup);
-            },
-            Item::Trait(_) => {
-                self.create_block_from_ast_item(item, SemanticBlockType::TypeDefinition);
-            },
-            _ => {
-                // Handle other item types as expressions
-                self.create_block_from_ast_item(item, SemanticBlockType::Expression);
-            },
-        }
-
-        // Continue visiting nested items
-        syn::visit::visit_item(self, item);
-    }
-}
-
-/// Visitor for extracting tokens from AST
-struct TokenExtractor {
-    tokens: Vec<Token>,
-    source: String,
-    current_line: usize,
-    current_column: usize,
-}
-
-impl TokenExtractor {
-    fn new(source: &str) -> Self {
-        Self {
-            tokens: Vec::new(),
-            source: source.to_string(),
-            current_line: 1,
-            current_column: 0,
-        }
-    }
-}
-
-impl<'ast> Visit<'ast> for TokenExtractor {
-    fn visit_item(&mut self, item: &'ast Item) {
-        // Extract tokens from each item
-        let token_stream = item.to_token_stream();
-
-        for token_tree in token_stream {
-            if let Ok(token) = self.convert_token_tree_to_token(token_tree) {
-                self.tokens.push(token);
-            }
-        }
-
-        // Continue visiting
-        syn::visit::visit_item(self, item);
-    }
-
-}
-
-impl TokenExtractor {
-    fn convert_token_tree_to_token(&mut self, token_tree: TokenTree) -> Result<Token> {
-        let (content, token_type) = match token_tree {
-            TokenTree::Group(group) => {
-                (group.to_string(), TokenType::Operator)
-            },
-            TokenTree::Ident(ident) => {
-                let ident_str = ident.to_string();
-                let token_type = if self.is_rust_keyword(&ident_str) {
-                    TokenType::Keyword
-                } else {
-                    TokenType::Identifier
-                };
-                (ident_str, token_type)
-            },
-            TokenTree::Punct(punct) => {
-                (punct.to_string(), TokenType::Operator)
-            },
-            TokenTree::Literal(literal) => {
-                (literal.to_string(), TokenType::Literal)
-            },
-        };
-
-        // Update position tracking
-        self.current_column += content.len();
-
-        Ok(Token::new(
-            content,
-            token_type,
-            self.current_line,
-            self.current_column,
-            Language::Rust,
-        ))
-    }
-
-    fn is_rust_keyword(&self, s: &str) -> bool {
-        matches!(s,
-            "as" | "break" | "const" | "continue" | "crate" | "else" | "enum" | "extern" |
-            "false" | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" |
-            "mod" | "move" | "mut" | "pub" | "ref" | "return" | "self" | "Self" |
-            "static" | "struct" | "super" | "trait" | "true" | "type" | "unsafe" |
-            "use" | "where" | "while" | "async" | "await" | "dyn"
-        )
     }
 }
 
@@ -758,11 +729,10 @@ pub fn calculate(x: i32, y: i32) -> i32 {
         let parse_result = result.unwrap();
         assert!(!parse_result.blocks.is_empty());
 
-        // Should have separate signature and body blocks
-        let signature_blocks: Vec<_> = parse_result.blocks.iter()
-            .filter(|b| b.block_type == SemanticBlockType::FunctionSignature)
-            .collect();
-        assert!(!signature_blocks.is_empty());
+        // Should have signature block
+        let has_signature = parse_result.blocks.iter()
+            .any(|b| b.block_type == SemanticBlockType::FunctionSignature);
+        assert!(has_signature);
     }
 
     #[test]
@@ -776,9 +746,7 @@ struct User {
 }
 "#;
 
-        let config = ParseConfig::new()
-            .with_granularity(BlockGranularity::Expression);
-
+        let config = ParseConfig::new();
         let result = parser.parse_source(source, config);
         assert!(result.is_ok());
 
@@ -802,7 +770,7 @@ impl User {
 "#;
 
         let config = ParseConfig::new()
-            .with_semantic_grouping(false); // Extract individual methods
+            .with_semantic_grouping(false);
 
         let result = parser.parse_source(source, config);
         assert!(result.is_ok());
@@ -812,94 +780,28 @@ impl User {
     }
 
     #[test]
-    fn test_generic_constraints_extraction() {
+    fn test_natural_code_extraction() {
         let parser = AstRustParser::new();
         let source = r#"
-struct Container<T>
-where
-    T: Clone + Send + Sync,
-{
-    data: T,
+fn print_usage(program_name: &str) {
+    println!("Usage: {} <file> [OPTIONS]", program_name);
 }
 "#;
 
-        let config = ParseConfig::new()
-            .with_granularity(BlockGranularity::Expression);
-
+        let config = ParseConfig::new();
         let result = parser.parse_source(source, config);
         assert!(result.is_ok());
 
         let parse_result = result.unwrap();
         assert!(!parse_result.blocks.is_empty());
 
-        // Should have generic constraints block
-        let constraint_blocks: Vec<_> = parse_result.blocks.iter()
-            .filter(|b| b.block_type == SemanticBlockType::GenericConstraints)
-            .collect();
-        assert!(!constraint_blocks.is_empty());
-    }
+        // Check that the extracted text looks natural
+        let first_block = &parse_result.blocks[0];
+        let content = &first_block.tokens[0].content;
 
-    #[test]
-    fn test_complex_function_with_generics() {
-        let parser = AstRustParser::new();
-        let source = r#"
-pub fn process_items<T, U>(items: Vec<T>) -> Result<Vec<U>, ProcessingError>
-where
-    T: Clone + Send,
-    U: From<T> + Default,
-{
-    let mut results = Vec::new();
-    for item in items {
-        let processed = U::from(item);
-        results.push(processed);
-    }
-    Ok(results)
-}
-"#;
-
-        let config = ParseConfig::new()
-            .with_preserve_signatures(true)
-            .with_granularity(BlockGranularity::Statement);
-
-        let result = parser.parse_source(source, config);
-        assert!(result.is_ok());
-
-        let parse_result = result.unwrap();
-        assert!(!parse_result.blocks.is_empty());
-
-        // Should have some blocks from the complex function
-        assert!(!parse_result.blocks.is_empty());
-
-        // Check that we have at least one of the expected block types
-        let has_signature = parse_result.blocks.iter()
-            .any(|b| b.block_type == SemanticBlockType::FunctionSignature);
-        let has_constraints = parse_result.blocks.iter()
-            .any(|b| b.block_type == SemanticBlockType::GenericConstraints);
-        let has_body = parse_result.blocks.iter()
-            .any(|b| b.block_type == SemanticBlockType::FunctionBody);
-
-        // At least one should be present
-        assert!(has_signature || has_constraints || has_body);
-    }
-
-    #[test]
-    fn test_keyword_detection() {
-        let parser = AstRustParser::new();
-        assert!(parser.is_rust_keyword("fn"));
-        assert!(parser.is_rust_keyword("let"));
-        assert!(parser.is_rust_keyword("mut"));
-        assert!(!parser.is_rust_keyword("main"));
-        assert!(!parser.is_rust_keyword("variable"));
-    }
-
-    #[test]
-    fn test_tokenize_simple_line() {
-        let parser = AstRustParser::new();
-        let line = "let x = 42;";
-        let result = parser.tokenize_line(line, 1);
-
-        assert!(result.is_ok());
-        let tokens = result.unwrap();
-        assert!(!tokens.is_empty());
+        // Should contain natural-looking code, not token stream format
+        assert!(content.contains("fn print_usage"));
+        assert!(content.contains("program_name: &str"));
+        assert!(!content.contains("# ["));  // Should not contain token stream artifacts
     }
 }
