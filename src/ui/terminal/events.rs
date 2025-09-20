@@ -113,7 +113,38 @@ impl EventHandler {
     /// Process keyboard events
     fn process_key_event(&self, key_event: KeyEvent) -> InputEvent {
         match key_event {
-            // Character input (including shifted characters)
+            // Special character commands first (before general character handling)
+            KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: KeyModifiers::NONE,
+                ..
+            } => InputEvent::Quit,
+
+            KeyEvent {
+                code: KeyCode::Char('p'),
+                modifiers: KeyModifiers::NONE,
+                ..
+            } => InputEvent::Pause,
+
+            KeyEvent {
+                code: KeyCode::Char('r'),
+                modifiers: KeyModifiers::NONE,
+                ..
+            } => InputEvent::Resume,
+
+            KeyEvent {
+                code: KeyCode::Char('h'),
+                modifiers: KeyModifiers::NONE,
+                ..
+            } => InputEvent::Help,
+
+            KeyEvent {
+                code: KeyCode::Char('?'),
+                modifiers: KeyModifiers::NONE | KeyModifiers::SHIFT,
+                ..
+            } => InputEvent::Help,
+
+            // Character input (including shifted characters, but excluding special commands)
             KeyEvent {
                 code: KeyCode::Char(ch),
                 modifiers: KeyModifiers::NONE | KeyModifiers::SHIFT,
@@ -249,35 +280,7 @@ impl EventHandler {
             } => InputEvent::CtrlY,
 
             // Application-specific key mappings
-            KeyEvent {
-                code: KeyCode::Char('q'),
-                modifiers: KeyModifiers::NONE,
-                ..
-            } => InputEvent::Quit,
 
-            KeyEvent {
-                code: KeyCode::Char('p'),
-                modifiers: KeyModifiers::NONE,
-                ..
-            } => InputEvent::Pause,
-
-            KeyEvent {
-                code: KeyCode::Char('r'),
-                modifiers: KeyModifiers::NONE,
-                ..
-            } => InputEvent::Resume,
-
-            KeyEvent {
-                code: KeyCode::Char('h'),
-                modifiers: KeyModifiers::NONE,
-                ..
-            } => InputEvent::Help,
-
-            KeyEvent {
-                code: KeyCode::Char('?'),
-                modifiers: KeyModifiers::NONE | KeyModifiers::SHIFT,
-                ..
-            } => InputEvent::Help,
 
             // Ignore other key combinations
             _ => InputEvent::None,

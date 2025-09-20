@@ -8,9 +8,9 @@ use crate::ui::widgets::{create_block, centered_rect, Widget};
 use ratatui::{
     buffer::Buffer,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
-    style::{Color, Modifier, Style},
-    text::{Line, Span, Text},
-    widgets::{Block, Borders, Clear, Paragraph, Wrap, Widget as RatatuiWidget},
+    style::{Modifier, Style},
+    text::Text,
+    widgets::{Clear, Paragraph, Wrap, Widget as RatatuiWidget},
 };
 use crossterm::event::{Event, KeyCode, KeyEvent};
 

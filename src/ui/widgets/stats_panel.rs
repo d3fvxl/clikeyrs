@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Paragraph, Widget as RatatuiWidget},
+    widgets::{Paragraph, Widget as RatatuiWidget},
 };
 use std::time::Duration;
 

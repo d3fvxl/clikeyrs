@@ -21,7 +21,7 @@ const TITLE_BAR_HEIGHT: u16 = 3;
 const STATUS_BAR_HEIGHT: u16 = 3;
 const MIN_CONTENT_WIDTH: u16 = 20;
 const MIN_CONTENT_HEIGHT: u16 = 5;
-const CENTERED_LAYOUT_PERCENTAGE_SPLIT: u16 = 50;
+
 
 
 
@@ -344,7 +344,7 @@ impl StatusItem {
     }
 
     /// Convert to spans for rendering
-    pub fn to_spans(&self, theme: &Theme) -> Vec<Span> {
+    pub fn to_spans(&self, theme: &Theme) -> Vec<Span<'_>> {
         let label_style = theme.components.stats_panel.labels;
         let value_style = match self.style_type {
             StatusItemType::Normal => theme.components.stats_panel.values,
@@ -668,7 +668,7 @@ mod tests {
             width: 100,
             height: 50,
         };
-        let centered = centered_rect(CENTERED_LAYOUT_PERCENTAGE_SPLIT, CENTERED_LAYOUT_PERCENTAGE_SPLIT, area);
+        let centered = centered_rect(50, 50, area);
 
         assert_eq!(centered.width, 50);
         assert_eq!(centered.height, 25);

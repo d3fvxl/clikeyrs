@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::Style,
     text::{Line, Span, Text},
-    widgets::{Block, Borders, Paragraph, Wrap, Widget as RatatuiWidget},
+    widgets::{Paragraph, Wrap, Widget as RatatuiWidget},
 };
 use std::collections::HashMap;
 
@@ -82,7 +82,7 @@ impl CodeDisplayWidget {
 
 
     /// Convert content to styled text with typing feedback
-    fn create_styled_text(&self, theme: &Theme) -> Text {
+    fn create_styled_text(&self, theme: &Theme) -> Text<'_> {
         let chars: Vec<char> = self.content.chars().collect();
         let mut text_lines = Vec::new();
         let mut char_index = 0;
