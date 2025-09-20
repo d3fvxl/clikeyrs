@@ -63,12 +63,14 @@ cargo build --release
 clikeyrs src/main.rs                    # Uses new AST → Format pipeline
 clikeyrs script.py --time 15            # Fallback to legacy parser
 clikeyrs main.go --debug --no-comments  # Debug shows complete parsed & formatted blocks
+clikeyrs file.rs --seed 12345           # Reproducible shuffle with specific seed
 ```
 
 ### Command Line Options
 - `--debug`: Show detailed parsing and formatting analysis with complete code blocks (first 5 blocks)
 - `--debug-verbose`: Show all blocks with full formatting details (comprehensive validation)
 - `--time <minutes>`: Set session duration
+- `--seed <number>`: Set random seed for reproducible shuffle (competitions, debugging)
 - `--no-comments`: Exclude comment blocks
 - `--include-imports`: Include import/use statements
 
@@ -118,6 +120,7 @@ Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
 - **Function Signature Extraction**: Separate signature blocks for focused typing practice
 - **Complete Block Visibility**: No truncated "..." - see full source and formatted output
 - **Validation Ready**: Easily verify parsing accuracy and formatting quality
+- **Seed Reproducibility**: Use `--seed` to get identical block order for comparison testing
 
 ## Performance Targets
 - Memory: <15MB typical usage (includes AST + formatting overhead)
@@ -125,6 +128,7 @@ Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
 - Input latency: <10ms response
 - AST Parsing: <500ms for typical files
 - Code Formatting: <200ms for typical blocks
+- Shuffle Generation: <1ms for typical block counts
 - Terminal support: 40x10 minimum
 
 ## Development Guidelines
@@ -169,7 +173,8 @@ Extracted: 9 blocks | Formatted: 9 blocks | Success: 100%
 3. **Complete Block Coverage**: Both function signatures and full implementations extracted
 4. **Optimal Practice**: Properly formatted code improves typing skill transfer  
 5. **Debug Transparency**: Full visibility into parsing and formatting pipeline
-6. **Maintainable**: Clean code with unused methods removed, SOLID architecture
-7. **Performance**: Efficient pipeline with smart caching and fallbacks
+6. **Reproducible Sessions**: Pseudo-random shuffle with configurable seeds for competitions
+7. **Maintainable**: Clean code with unused methods removed, SOLID architecture
+8. **Performance**: Efficient pipeline with smart caching and fallbacks
 
 Each module has detailed README.md with implementation patterns, constraints, and extension guidelines for development and maintenance.

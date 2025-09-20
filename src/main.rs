@@ -29,6 +29,8 @@ struct Args {
     include_comments: bool,
     /// Include imports
     include_imports: bool,
+    /// Random seed for shuffle (optional, generates random if not provided)
+    seed: Option<u64>,
 }
 
 impl Args {
@@ -48,6 +50,7 @@ impl Args {
         let mut max_time = None;
         let mut include_comments = true;
         let mut include_imports = false;
+        let mut seed = None;
 
         let mut i = 1;
         while i < args.len() {
@@ -80,6 +83,15 @@ impl Args {
                 "--include-imports" => {
                     include_imports = true;
                 }
+                "--seed" | "-s" => {
+                    i += 1;
+                    if i >= args.len() {
+                        return Err(clikeyrs::Error::Config("Missing seed value".to_string()));
+                    }
+                    seed = Some(args[i].parse().map_err(|_| {
+                        clikeyrs::Error::Config("Invalid seed value".to_string())
+                    })?);
+                }
                 _ => {
                     if args[i].starts_with('-') {
                         return Err(clikeyrs::Error::Config(format!(
@@ -109,6 +121,7 @@ impl Args {
             max_time,
             include_comments,
             include_imports,
+            seed,
         })
     }
 }
@@ -135,6 +148,7 @@ fn print_help(program_name: &str) {
     println!("    -d, --debug             Enable debug mode (show parsing details)");
     println!("    -dv, --debug-verbose    Enable verbose debug mode (show full blocks)");
     println!("    -t, --time <MINUTES>    Set maximum session time in minutes");
+    println!("    -s, --seed <NUMBER>     Set random seed for reproducible shuffle");
     println!("    --no-comments           Exclude comment blocks from training");
     println!("    --include-imports       Include import/use statements in training");
     println!();
@@ -282,13 +296,19 @@ fn main() {
     }
 
     // Create session configuration
-    let session_config = SessionConfig::default();
+    let mut session_config = SessionConfig::default();
 
-    let session_config = if let Some(minutes) = args.max_time {
-        session_config.with_duration(std::time::Duration::from_secs(minutes as u64 * 60))
+    // Apply CLI arguments
+    if let Some(minutes) = args.max_time {
+        session_config = session_config.with_duration(std::time::Duration::from_secs(minutes as u64 * 60));
+    }
+
+    if let Some(seed) = args.seed {
+        session_config = session_config.with_seed(seed);
+        eprintln!("🎲 Using seed: {} (reproducible session)", seed);
     } else {
-        session_config
-    };
+        eprintln!("🎲 Using random seed (unique session)");
+    }
 
     // Print session info
     print_session_info(&stats, &session_config);

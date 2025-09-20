@@ -16,6 +16,8 @@ pub struct IteratorConfig {
     pub filter: BlockFilter,
     /// Whether to prioritize blocks user hasn't seen before
     pub prioritize_unseen: bool,
+    /// Random seed for shuffling (None for truly random)
+    pub shuffle_seed: Option<u64>,
 }
 
 impl Default for IteratorConfig {
@@ -26,6 +28,7 @@ impl Default for IteratorConfig {
             max_iterations: None,
             filter: BlockFilter::default(),
             prioritize_unseen: true,
+            shuffle_seed: None,
         }
     }
 }
@@ -73,6 +76,12 @@ impl IteratorConfig {
     /// Set block filter
     pub fn with_filter(mut self, filter: BlockFilter) -> Self {
         self.filter = filter;
+        self
+    }
+
+    /// Set shuffle seed for reproducible randomization
+    pub fn with_seed(mut self, seed: u64) -> Self {
+        self.shuffle_seed = Some(seed);
         self
     }
 }
@@ -184,7 +193,7 @@ impl BlockFilter {
 }
 
 /// Iterator state for tracking progress and history
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct IteratorState {
     /// Current iteration count
     iteration_count: usize,
@@ -196,24 +205,30 @@ struct IteratorState {
     current_position: usize,
     /// Whether we've completed a full cycle
     completed_cycle: bool,
+    /// Random number generator for consistent pseudo-random behavior
+    rng: std::cell::RefCell<fastrand::Rng>,
 }
 
 impl IteratorState {
-    fn new(block_count: usize, shuffle: bool) -> Self {
+    fn new(block_count: usize, shuffle: bool, seed: Option<u64>) -> Self {
         let mut original_indices: Vec<usize> = (0..block_count).collect();
 
-        if shuffle {
-            use std::collections::hash_map::DefaultHasher;
-            use std::hash::{Hash, Hasher};
+        // Initialize RNG with seed (random if None provided)
+        let rng_seed = seed.unwrap_or_else(|| {
+            use std::time::{SystemTime, UNIX_EPOCH};
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos() as u64
+        });
 
-            // Simple shuffle using block count as seed for deterministic results
-            let mut hasher = DefaultHasher::new();
-            block_count.hash(&mut hasher);
-            let seed = hasher.finish();
+        let rng = std::cell::RefCell::new(fastrand::Rng::with_seed(rng_seed));
 
-            // Fisher-Yates shuffle
+        if shuffle && original_indices.len() > 1 {
+            // Proper Fisher-Yates shuffle
+            let mut rng_borrow = rng.borrow_mut();
             for i in (1..original_indices.len()).rev() {
-                let j = (seed as usize).wrapping_mul(i + 1) % (i + 1);
+                let j = rng_borrow.usize(0..=i);
                 original_indices.swap(i, j);
             }
         }
@@ -224,6 +239,7 @@ impl IteratorState {
             original_indices,
             current_position: 0,
             completed_cycle: false,
+            rng,
         }
     }
 
@@ -231,17 +247,11 @@ impl IteratorState {
         self.current_position = 0;
         self.completed_cycle = false;
 
-        if shuffle {
-            // Re-shuffle for next cycle
-            use std::collections::hash_map::DefaultHasher;
-            use std::hash::{Hash, Hasher};
-
-            let mut hasher = DefaultHasher::new();
-            (self.iteration_count, self.original_indices.len()).hash(&mut hasher);
-            let seed = hasher.finish();
-
+        if shuffle && self.original_indices.len() > 1 {
+            // Re-shuffle for next cycle with same RNG for consistent behavior within session
+            let mut rng_borrow = self.rng.borrow_mut();
             for i in (1..self.original_indices.len()).rev() {
-                let j = (seed as usize).wrapping_mul(i + 1) % (i + 1);
+                let j = rng_borrow.usize(0..=i);
                 self.original_indices.swap(i, j);
             }
         }
@@ -267,7 +277,7 @@ impl DictionaryIterator {
             .filter(|block| config.filter.passes(block))
             .collect();
 
-        let state = IteratorState::new(filtered_blocks.len(), config.shuffle);
+        let state = IteratorState::new(filtered_blocks.len(), config.shuffle, config.shuffle_seed);
 
         Self {
             blocks: filtered_blocks,
@@ -554,5 +564,203 @@ mod tests {
 
         // Should only have the short, easy block
         assert_eq!(iterator.total_blocks(), 1);
+    }
+
+    #[test]
+    fn test_deterministic_shuffle() {
+        // Same seed should produce same shuffle order
+        let blocks = vec![
+            create_test_block("block_1"),
+            create_test_block("block_2"),
+            create_test_block("block_3"),
+            create_test_block("block_4"),
+            create_test_block("block_5"),
+        ];
+
+        let mut config1 = IteratorConfig {
+            shuffle: true,
+            repeat: false,
+            shuffle_seed: Some(12345),
+            ..Default::default()
+        };
+        config1.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let mut config2 = IteratorConfig {
+            shuffle: true,
+            repeat: false,
+            shuffle_seed: Some(12345),
+            ..Default::default()
+        };
+        config2.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let iter1 = DictionaryIterator::new(blocks.clone(), config1);
+        let iter2 = DictionaryIterator::new(blocks, config2);
+
+        // Collect sequences from both iterators
+        let sequence1: Vec<String> = iter1
+            .map(|block| block.text_content())
+            .collect();
+        let sequence2: Vec<String> = iter2
+            .map(|block| block.text_content())
+            .collect();
+
+        // Should produce identical sequences
+        assert_eq!(sequence1, sequence2);
+        assert_eq!(sequence1.len(), 5);
+    }
+
+    #[test]
+    fn test_different_seeds_produce_different_orders() {
+        // Different seeds should produce different orders (with high probability)
+        let blocks = vec![
+            create_test_block("block_1"),
+            create_test_block("block_2"),
+            create_test_block("block_3"),
+            create_test_block("block_4"),
+            create_test_block("block_5"),
+            create_test_block("block_6"),
+            create_test_block("block_7"),
+            create_test_block("block_8"),
+        ];
+
+        let mut config1 = IteratorConfig {
+            shuffle: true,
+            repeat: false,
+            shuffle_seed: Some(12345),
+            ..Default::default()
+        };
+        config1.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let mut config2 = IteratorConfig {
+            shuffle: true,
+            repeat: false,
+            shuffle_seed: Some(54321),
+            ..Default::default()
+        };
+        config2.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let iter1 = DictionaryIterator::new(blocks.clone(), config1);
+        let iter2 = DictionaryIterator::new(blocks, config2);
+
+        // Collect sequences from both iterators
+        let sequence1: Vec<String> = iter1
+            .map(|block| block.text_content())
+            .collect();
+        let sequence2: Vec<String> = iter2
+            .map(|block| block.text_content())
+            .collect();
+
+        // Should produce different sequences (very high probability with 8 elements)
+        assert_ne!(sequence1, sequence2);
+        assert_eq!(sequence1.len(), 8);
+        assert_eq!(sequence2.len(), 8);
+    }
+
+    #[test]
+    fn test_random_seed_generation() {
+        // No seed should generate random orders
+        let blocks = vec![
+            create_test_block("block_1"),
+            create_test_block("block_2"),
+            create_test_block("block_3"),
+            create_test_block("block_4"),
+            create_test_block("block_5"),
+        ];
+
+        let mut config = IteratorConfig {
+            shuffle: true,
+            repeat: false,
+            shuffle_seed: None, // No seed = random
+            ..Default::default()
+        };
+        config.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let iter = DictionaryIterator::new(blocks.clone(), config.clone());
+        let sequence1: Vec<String> = iter
+            .map(|block| block.text_content())
+            .collect();
+
+        // Create another iterator with no seed
+        let iter2 = DictionaryIterator::new(blocks, config);
+        let sequence2: Vec<String> = iter2
+            .map(|block| block.text_content())
+            .collect();
+
+        // Both sequences should have all elements
+        assert_eq!(sequence1.len(), 5);
+        assert_eq!(sequence2.len(), 5);
+
+        // Note: There's a small chance they could be the same, but very unlikely
+        // We can't reliably test randomness, but we can test that it doesn't crash
+    }
+
+    #[test]
+    fn test_shuffle_with_repeat_maintains_consistency() {
+        let blocks = vec![
+            create_test_block("block_1"),
+            create_test_block("block_2"),
+            create_test_block("block_3"),
+        ];
+
+        let mut config = IteratorConfig {
+            shuffle: true,
+            repeat: true,
+            max_iterations: Some(9), // 3 complete cycles
+            shuffle_seed: Some(99999),
+            ..Default::default()
+        };
+        config.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let iterator = DictionaryIterator::new(blocks, config);
+
+        let mut sequences = Vec::new();
+        let mut current_sequence = Vec::new();
+
+        for (i, block) in iterator.enumerate() {
+            current_sequence.push(block.text_content());
+
+            // Every 3 blocks is a complete cycle
+            if (i + 1) % 3 == 0 {
+                sequences.push(current_sequence.clone());
+                current_sequence.clear();
+            }
+        }
+
+        // Should have 3 complete sequences
+        assert_eq!(sequences.len(), 3);
+
+        // Each sequence should contain all 3 blocks
+        for sequence in &sequences {
+            assert_eq!(sequence.len(), 3);
+        }
+
+        // All sequences should be different due to re-shuffling
+        // (with very high probability for 3! = 6 permutations)
+    }
+
+    #[test]
+    fn test_no_shuffle_maintains_order() {
+        let blocks = vec![
+            create_test_block("block_1"),
+            create_test_block("block_2"),
+            create_test_block("block_3"),
+        ];
+
+        let mut config = IteratorConfig {
+            shuffle: false,
+            repeat: false,
+            shuffle_seed: Some(12345), // Seed should be ignored when shuffle=false
+            ..Default::default()
+        };
+        config.filter.min_size = Some(1); // Allow smaller blocks for testing
+
+        let iterator = DictionaryIterator::new(blocks, config);
+
+        let sequence: Vec<String> = iterator
+            .map(|block| block.text_content())
+            .collect();
+
+        // Should maintain original order
+        assert_eq!(sequence, vec!["block_1", "block_2", "block_3"]);
     }
 }

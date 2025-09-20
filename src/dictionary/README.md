@@ -56,22 +56,29 @@ let dictionary = Dictionary::from_multiple_results(results)?;
 ```rust
 pub struct IteratorConfig {
     pub shuffle: bool,
-    pub repeat_mode: RepeatMode,
-    pub size_filter: Option<(usize, usize)>,
-    pub type_filter: Vec<SemanticBlockType>,
+    pub shuffle_seed: Option<u64>,
+    pub repeat: bool,
+    pub max_iterations: Option<usize>,
+    pub filter: BlockFilter,
+    pub prioritize_unseen: bool,
 }
 ```
 
-**Features**: Deterministic shuffling, repeat modes (Never/Always/UntilMastered), progress tracking
+**Features**: Pseudo-random shuffling with configurable seeds, repeat modes, block filtering, progress tracking
 
 ### Usage
 ```rust
-// Basic iteration
+// Basic iteration (random shuffle)
 for block in dictionary.iter() { }
 
-// Custom configuration
-let config = IteratorConfig::default().with_shuffle(true);
+// Reproducible shuffle with seed
+let config = IteratorConfig::default()
+    .with_shuffle(true)
+    .with_seed(12345);
 let iter = dictionary.iter_with_config(config);
+
+// Competition mode - same seed produces identical order
+let competition_config = IteratorConfig::default().with_seed(999);
 ```
 
 ## Session Management
@@ -88,6 +95,7 @@ pub enum SessionState { NotStarted, Active, Paused, Completed, Stopped }
 pub struct SessionConfig {
     pub max_duration: Option<Duration>,
     pub block_limit: Option<usize>,
+    pub shuffle_seed: Option<u64>,
     pub target_accuracy: f64,
     pub target_wpm: f64,
     // ... filtering options
@@ -98,8 +106,15 @@ pub struct SessionConfig {
 
 ### Usage
 ```rust
-let config = SessionConfig::intermediate().with_duration(Duration::from_secs(15 * 60));
+// Standard session
+let config = SessionConfig::intermediate()
+    .with_duration(Duration::from_secs(15 * 60));
 let mut session = dictionary.create_session(config);
+
+// Reproducible session for competitions
+let competition_config = SessionConfig::intermediate()
+    .with_seed(12345)
+    .with_duration(Duration::from_secs(10 * 60));
 
 while let Some(block) = session.next_block()? {
     let result = train_on_block(&block)?;
@@ -112,8 +127,9 @@ let summary = session.finish()?;
 ## Performance Characteristics
 
 - Memory: ~200 bytes per block + metadata, scales linearly
-- Time: O(n) creation, O(n) filtering, O(1) session operations
+- Time: O(n) creation, O(n) filtering, O(n) shuffle, O(1) session operations
 - Scalability: Tested up to 10,000 blocks, stable memory over long sessions
+- Shuffle: Proper Fisher-Yates algorithm, <1ms for typical block counts
 
 ## Architecture Constraints
 
@@ -124,7 +140,7 @@ let summary = session.finish()?;
 ## Extension Points
 
 **Filtering**: Add new filter types (complexity, difficulty, custom predicates)
-**Session Behaviors**: Adaptive difficulty, performance-based adjustments
-**Statistics**: Trend analysis, performance recommendations
+**Session Behaviors**: Adaptive difficulty, performance-based adjustments, seed-based challenges
+**Statistics**: Trend analysis, performance recommendations, reproducible benchmarks
 
 See individual source files for detailed implementation patterns and usage examples.

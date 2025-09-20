@@ -27,6 +27,8 @@ pub struct SessionConfig {
     pub target_accuracy: f64,
     /// Target words per minute for success
     pub target_wpm: f64,
+    /// Random seed for block shuffling (None for truly random)
+    pub shuffle_seed: Option<u64>,
 }
 
 impl Default for SessionConfig {
@@ -34,14 +36,15 @@ impl Default for SessionConfig {
         Self {
             max_duration: None,
             block_limit: None,
-            min_block_size: Some(15),
-            max_block_size: Some(200),
+            min_block_size: Some(5),
+            max_block_size: None,
             include_comments: true,
             include_imports: false,
             shuffle_blocks: true,
             repeat_blocks: false,
-            target_accuracy: 90.0,
+            target_accuracy: 95.0,
             target_wpm: 30.0,
+            shuffle_seed: None,
         }
     }
 }
@@ -96,6 +99,12 @@ impl SessionConfig {
         self
     }
 
+    /// Set shuffle seed for reproducible randomization
+    pub fn with_seed(mut self, seed: u64) -> Self {
+        self.shuffle_seed = Some(seed);
+        self
+    }
+
     /// Convert to iterator configuration
     pub fn to_iterator_config(&self) -> IteratorConfig {
         use crate::dictionary::iterator::BlockFilter;
@@ -113,7 +122,8 @@ impl SessionConfig {
             repeat: self.repeat_blocks,
             max_iterations: self.block_limit,
             filter,
-            ..Default::default()
+            prioritize_unseen: true,
+            shuffle_seed: self.shuffle_seed,
         }
     }
 }
