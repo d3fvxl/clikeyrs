@@ -291,7 +291,8 @@ impl<'ast> Visit<'ast> for RawAstExtractor {
         self.blocks.push(complete_function);
 
         // Also extract function signature separately for signature practice
-        let sig_text = quote!(#item.sig).to_string();
+        let item_sig = &item.sig;
+        let sig_text = format!("{} {{}}", quote!(#item_sig).to_string());
         let (start_line, _) = self.get_item_line_range(&Item::Fn(item.clone()));
         let sig_block = AstBlock::with_description(
             AstBlockType::FunctionSignature,
