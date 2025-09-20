@@ -411,7 +411,11 @@ impl RawAstExtractor {
 
     /// Extract a for loop as a separate block
     fn extract_for_loop(&mut self, for_loop: &ExprForLoop) {
-        let loop_text = quote!(#for_loop).to_string();
+        // Create a compilable function wrapper
+        let loop_text = format!(
+            "fn practice_for_loop() {{\n    {}\n}}",
+            quote!(#for_loop).to_string()
+        );
 
         // Check max block size
         if let Some(max_size) = self.config.max_block_size {
@@ -436,7 +440,11 @@ impl RawAstExtractor {
 
     /// Extract a while loop as a separate block
     fn extract_while_loop(&mut self, while_loop: &ExprWhile) {
-        let loop_text = quote!(#while_loop).to_string();
+        // Create a compilable function wrapper
+        let loop_text = format!(
+            "fn practice_while_loop() {{\n    {}\n}}",
+            quote!(#while_loop).to_string()
+        );
 
         // Check max block size
         if let Some(max_size) = self.config.max_block_size {
@@ -461,7 +469,11 @@ impl RawAstExtractor {
 
     /// Extract an infinite loop as a separate block
     fn extract_infinite_loop(&mut self, loop_expr: &ExprLoop) {
-        let loop_text = quote!(#loop_expr).to_string();
+        // Create a compilable function wrapper
+        let loop_text = format!(
+            "fn practice_infinite_loop() {{\n    {}\n}}",
+            quote!(#loop_expr).to_string()
+        );
 
         // Check max block size
         if let Some(max_size) = self.config.max_block_size {
@@ -486,7 +498,11 @@ impl RawAstExtractor {
 
     /// Extract an if statement as a separate block
     fn extract_if_statement(&mut self, if_expr: &ExprIf) {
-        let if_text = quote!(#if_expr).to_string();
+        // Create a compilable function wrapper
+        let if_text = format!(
+            "fn practice_if_statement() {{\n    {}\n}}",
+            quote!(#if_expr).to_string()
+        );
 
         // Check max block size
         if let Some(max_size) = self.config.max_block_size {
@@ -522,7 +538,11 @@ impl RawAstExtractor {
 
     /// Extract a match expression as a separate block
     fn extract_match_expression(&mut self, match_expr: &ExprMatch) {
-        let match_text = quote!(#match_expr).to_string();
+        // Create a compilable function wrapper that returns the match result
+        let match_text = format!(
+            "fn practice_match_expression() -> i32 {{\n    {}\n}}",
+            quote!(#match_expr).to_string()
+        );
 
         // Check max block size
         if let Some(max_size) = self.config.max_block_size {
@@ -547,14 +567,19 @@ impl RawAstExtractor {
         // Extract individual match arms if configured
         if self.config.separate_match_arms {
             for arm in &match_expr.arms {
-                self.extract_match_arm(arm);
+                self.extract_match_arm(arm, match_expr);
             }
         }
     }
 
     /// Extract a match arm as a separate block
-    fn extract_match_arm(&mut self, arm: &Arm) {
-        let arm_text = quote!(#arm).to_string();
+    fn extract_match_arm(&mut self, arm: &Arm, match_expr: &ExprMatch) {
+        // Create a compilable match expression with just this arm and a catch-all
+        let arm_text = format!(
+            "fn practice_match_arm() -> i32 {{\n    match {} {{\n        {},\n        _ => 0,\n    }}\n}}",
+            quote!(#match_expr.expr).to_string(),
+            quote!(#arm).to_string()
+        );
 
         // Check max block size
         if let Some(max_size) = self.config.max_block_size {
@@ -575,6 +600,8 @@ impl RawAstExtractor {
         );
         self.blocks.push(block);
     }
+
+
 
     /// Get the starting line number for an expression
     fn get_expr_start_line(&self, _expr: &Expr) -> usize {
