@@ -1,9 +1,11 @@
 //! Core types and structures for the keyboard trainer
 
+pub mod ast_block;
 pub mod error;
 pub mod statistics;
 pub mod token;
 
+pub use ast_block::{AstBlock, AstBlockType};
 pub use error::CoreError;
 pub use statistics::{Statistics, TrainingResult};
 pub use token::{SemanticBlock, SemanticBlockType, Token, TokenType};

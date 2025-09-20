@@ -4,10 +4,12 @@ use crate::core::Language;
 use crate::Result;
 use std::path::Path;
 
+pub mod ast_parser;
 pub mod common;
 pub mod ast_rust;
 pub mod traits;
 
+pub use ast_parser::{AstParser, AstParseConfig, AstParseResult, AstParseStats};
 pub use common::CommonParser;
 pub use ast_rust::AstRustParser;
 pub use traits::{LanguageParser, ParseConfig, ParseResult, BlockGranularity};
@@ -21,14 +23,14 @@ pub enum Parser {
 impl LanguageParser for Parser {
     fn supported_language(&self) -> Language {
         match self {
-            Parser::AstRust(p) => p.supported_language(),
+            Parser::AstRust(p) => LanguageParser::supported_language(&**p),
             Parser::Common(p) => p.supported_language(),
         }
     }
 
     fn parse_source(&self, source: &str, config: ParseConfig) -> Result<ParseResult> {
         match self {
-            Parser::AstRust(p) => p.parse_source(source, config),
+            Parser::AstRust(p) => LanguageParser::parse_source(&**p, source, config),
             Parser::Common(p) => p.parse_source(source, config),
         }
     }
@@ -68,6 +70,14 @@ impl ParserFactory {
     /// Create a parser based on configuration preferences (always uses AST for Rust)
     pub fn create_with_config(language: Language, _config: &ParseConfig) -> Parser {
         Self::create_parser(language)
+    }
+
+    /// Create an AST parser for the given language
+    pub fn create_ast_parser(language: Language) -> Result<ast_rust::AstRustParser> {
+        match language {
+            Language::Rust => Ok(ast_rust::AstRustParser::new()),
+            _ => Err(crate::Error::Parse(format!("No AST parser available for {}", language.name()))),
+        }
     }
 
     /// Detect language and create appropriate parser from file path

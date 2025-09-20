@@ -21,11 +21,9 @@ const TITLE_BAR_HEIGHT: u16 = 3;
 const STATUS_BAR_HEIGHT: u16 = 3;
 const MIN_CONTENT_WIDTH: u16 = 20;
 const MIN_CONTENT_HEIGHT: u16 = 5;
-const LINE_NUMBER_WIDTH: u16 = 4;
-const DEFAULT_BORDER_WIDTH: u16 = 2;
-const MODAL_DEFAULT_WIDTH_PERCENT: u16 = 60;
-const MODAL_DEFAULT_HEIGHT_PERCENT: u16 = 40;
 const CENTERED_LAYOUT_PERCENTAGE_SPLIT: u16 = 50;
+
+
 
 pub mod code_display;
 pub mod progress_indicator;

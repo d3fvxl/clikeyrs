@@ -191,16 +191,7 @@ impl StatsPanelWidget {
         format!("{:02}:{:02}", minutes, seconds)
     }
 
-    /// Create comparison text
-    fn create_comparison(&self, current: f64, historical: f64, suffix: &str) -> String {
-        if let Some(_) = &self.historical_stats {
-            let diff = current - historical;
-            let arrow = if diff > 0.0 { "↑" } else if diff < 0.0 { "↓" } else { "=" };
-            format!("{:.1}{} {}{:.1}", current, suffix, arrow, diff.abs())
-        } else {
-            format!("{:.1}{}", current, suffix)
-        }
-    }
+
 
     /// Render compact layout
     fn render_compact(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {

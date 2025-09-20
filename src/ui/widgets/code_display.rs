@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn test_tab_handling() {
         let widget = CodeDisplayWidget::new("fn main() {\n\tprintln!(\"Hello\");\n}");
-        let theme = Theme::dark();
+        let theme = crate::ui::theme::presets::dark_theme();
         let text = widget.create_styled_text(&theme);
 
         // Tab should be converted to 4 spaces in display

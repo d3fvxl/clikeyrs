@@ -7,11 +7,12 @@
 pub mod config;
 pub mod core;
 pub mod dictionary;
+pub mod formatters;
 pub mod parsers;
 pub mod ui;
 
 pub use config::Config;
-pub use core::{Statistics, Token, TokenType, TrainingResult};
+pub use core::{Language, Statistics, Token, TokenType, TrainingResult};
 pub use dictionary::Dictionary;
 pub use parsers::LanguageParser;
 pub use ui::ModernTerminalTrainer as TerminalTrainer;

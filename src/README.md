@@ -1,58 +1,92 @@
-# Source Code Architecture - Clikeyrs
+# Source Code Architecture - Clikeyrs v2.0
 
 ## AI Agent Context
 
-Core implementation of Clikeyrs keyboard trainer. Architecture follows SOLID principles with trait-based extensibility and clear separation of concerns.
+Core implementation of Clikeyrs keyboard trainer with new AST → Format → Dictionary pipeline. Architecture follows SOLID principles with clean separation between AST extraction and professional code formatting.
 
 ## Module Structure
 
 **Entry Points:**
-- `main.rs`: CLI application with argument parsing
-- `lib.rs`: Public API and module exports  
+- `main.rs`: CLI application with new AST → Format pipeline
+- `lib.rs`: Public API and module exports including formatters
 - `config.rs`: Configuration management with validation
 
 **Core Modules:**
-- `core/`: Fundamental types and abstractions
-- `parsers/`: Language-specific code analysis  
-- `dictionary/`: Block management and session orchestration
-- `ui/`: Terminal interface with theming
+- `core/`: Fundamental types including new `AstBlock` and `AstBlockType`
+- `parsers/`: AST-based code analysis with `AstParser` trait
+- `formatters/`: Professional code formatting using industry tools (NEW)
+- `dictionary/`: Block management with formatted block support
+- `ui/`: Terminal interface with theming (unchanged)
 
-## Key Patterns
+## Key Architectural Innovations
 
-**Trait-Based Design**: `LanguageParser` trait for extensibility
-**Factory Pattern**: Boxed enum for parser creation (avoids large variants)
-**Error Handling**: Unified `Error` enum with `Result<T>` throughout
-**Configuration**: Hierarchical config with size-based presets
+**Clean Separation**: AST extraction completely separate from formatting concerns
+**Professional Quality**: Uses `prettyplease` for industry-standard Rust formatting
+**Dual Pipeline**: New AST pipeline with fallback to legacy for unsupported languages
+**Extension Points**: Easy addition of new language formatters
 
-## Data Flow
+## New Data Flow
 
 ```
-File → Language Detection → Parser → Tokenization → Blocks → Dictionary → Session → UI
+File → Language Detection → AST Parser → Professional Formatter → Dictionary → Session → UI
+     ↘ (fallback) → Legacy Parser → Basic Blocks → Dictionary → Session → UI
 ```
+
+## Pipeline Components
+
+### AST Layer (NEW)
+- **AstParser trait**: Clean interface for AST extraction
+- **AstBlock type**: Raw semantic blocks with source text preservation
+- **Language-specific parsers**: True semantic understanding via AST analysis
+
+### Formatting Layer (NEW) 
+- **CodeFormatter trait**: Professional code formatting interface
+- **RustFormatter**: Uses `prettyplease` for production-quality formatting
+- **FallbackFormatter**: Graceful degradation for unsupported cases
+
+### Legacy Compatibility
+- **LanguageParser trait**: Maintained for backward compatibility
+- **Parser enum**: Unified interface supporting both pipelines
+- **Automatic fallback**: Seamless degradation when AST parser unavailable
 
 ## Extension Guidelines
 
-**New Languages:**
-1. Implement `LanguageParser` trait
-2. Add to `Language` enum in `core/mod.rs`
-3. Update factory in `parsers/mod.rs`
+**New AST-Based Languages:**
+1. Implement `AstParser` trait with language-specific AST library
+2. Implement `CodeFormatter` trait with professional formatting tool
+3. Add to factory functions in `parsers/mod.rs` and `formatters/mod.rs`
+4. Add language to `Language` enum in `core/mod.rs`
 
-**UI Components:**
-1. Follow widget patterns with theme integration
-2. Implement proper event handling
-3. Add comprehensive tests
+**New Formatters:**
+1. Implement `CodeFormatter` trait
+2. Integrate language-specific formatting tools (black, prettier, gofmt)
+3. Add comprehensive tests with multiline string comparisons
+4. Handle graceful fallbacks for formatting failures
 
-## Performance Targets
+## Performance Targets (Updated)
 
-- Memory: <5MB typical usage
-- Input latency: <10ms response  
+- Memory: <15MB typical usage (includes AST + formatting overhead)
+- Input latency: <10ms response
 - Rendering: 60fps capability
-- Parsing: <100ms for typical files
+- AST Parsing: <500ms for typical files
+- Code Formatting: <200ms for typical blocks
+- Pipeline switching: <50ms fallback time
 
-## Architecture Constraints
+## Architecture Benefits
 
-**Type Safety**: Strong typing prevents invalid states
-**Memory Management**: Boxed enums, efficient iterators, lazy evaluation
-**Modularity**: Single responsibility, loose coupling, dependency injection
+1. **Professional Quality**: Industry-standard code formatting improves typing skill transfer
+2. **Clean Separation**: AST concerns separate from formatting concerns (SOLID)
+3. **Extensible Design**: Easy to add new languages with proper AST + formatting
+4. **Reliable Pipeline**: Graceful fallbacks ensure system never fails
+5. **Maintainable Code**: Clear responsibilities and comprehensive testing
+6. **Performance Optimized**: Efficient parsing and formatting with smart caching
 
-See individual module README.md files for detailed implementation patterns and constraints.
+## Testing Strategy
+
+- **AST Parser Tests**: Validate semantic block extraction accuracy
+- **Formatter Tests**: Verify professional formatting with multiline comparisons  
+- **Integration Tests**: Test complete AST → Format → Dictionary pipeline
+- **Fallback Tests**: Ensure graceful degradation when components unavailable
+- **Performance Tests**: Monitor memory usage and processing times
+
+See individual module README.md files for detailed implementation patterns, constraints, and extension guidelines for the new architecture.

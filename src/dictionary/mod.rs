@@ -1,6 +1,6 @@
 //! Dictionary module for managing and iterating over semantic blocks
 
-use crate::core::{Language, SemanticBlock};
+use crate::core::{Language, SemanticBlock, SemanticBlockType, Token, TokenType};
 use crate::parsers::ParseResult;
 use crate::Result;
 
@@ -53,6 +53,35 @@ impl Dictionary {
 
         Self {
             blocks,
+            language,
+            metadata,
+        }
+    }
+
+    /// Create a dictionary from formatted blocks
+    pub fn from_formatted_blocks(formatted_blocks: Vec<String>, language: Language) -> Self {
+        let semantic_blocks: Vec<SemanticBlock> = formatted_blocks
+            .into_iter()
+            .enumerate()
+            .map(|(idx, formatted_text)| {
+                // Create a token from the formatted text
+                let token = Token::new(
+                    formatted_text,
+                    TokenType::Identifier,
+                    idx + 1,
+                    0,
+                    language,
+                );
+
+                // Create a semantic block with the token
+                SemanticBlock::new(vec![token], SemanticBlockType::Expression)
+            })
+            .collect();
+
+        let metadata = DictionaryMetadata::from_blocks(&semantic_blocks, vec!["formatted".to_string()]);
+
+        Self {
+            blocks: semantic_blocks,
             language,
             metadata,
         }

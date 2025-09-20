@@ -6,8 +6,8 @@ use crate::ui::theme::Theme;
 use crate::ui::widgets::{create_block, Widget};
 use ratatui::{
     buffer::Buffer,
-    layout::{Alignment, Rect},
-    widgets::{Paragraph, Widget as RatatuiWidget},
+    layout::Rect,
+    widgets::Widget as RatatuiWidget,
 };
 use std::time::{Duration, Instant};
 
@@ -123,7 +123,7 @@ impl ProgressIndicatorWidget {
     }
 
     /// Create progress text
-    fn create_progress_text(&self, theme: &Theme) -> Option<String> {
+    fn create_progress_text(&self, _theme: &Theme) -> Option<String> {
         let mut parts = Vec::new();
 
         // Custom text takes precedence

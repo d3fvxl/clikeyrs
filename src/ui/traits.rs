@@ -13,7 +13,7 @@ use crate::dictionary::types::{SessionSummary, TrainingSession};
 use crate::ui::theme::Theme;
 use crate::Result;
 use crossterm::event::Event;
-use ratatui::{buffer::Buffer, layout::Rect};
+use ratatui::layout::Rect;
 use std::time::Duration;
 
 /// Core trainer trait for training session management

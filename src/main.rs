@@ -4,8 +4,9 @@
 //! initializes the application, and starts the training session.
 
 use clikeyrs::{
-    dictionary::SessionConfig, parsers::ParseConfig, ui::Trainer, Config,
-    Dictionary, Result, TerminalTrainer,
+    dictionary::SessionConfig, parsers::{ParseConfig, ParserFactory, AstParser},
+    formatters, ui::Trainer, Config, Dictionary, Result, TerminalTrainer,
+    core::Language,
 };
 use std::env;
 use std::path::Path;
@@ -166,26 +167,92 @@ fn main() {
         process::exit(1);
     }
 
-    // Parse the file
-    println!("📖 Parsing file: {}", args.file_path);
+    // New pipeline: AST → Format → Dictionary
+    println!("📖 Parsing and formatting file: {}", args.file_path);
 
-    let parse_config = ParseConfig {
-        include_comments: args.include_comments,
-        include_imports: args.include_imports,
-        extract_descriptions: !args.debug, // Less verbose in normal mode
-        ..ParseConfig::new()
-    };
+    // Detect language from file extension
+    let extension = std::path::Path::new(&args.file_path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("");
 
-    let parse_result = match clikeyrs::parsers::parse_file(&args.file_path, parse_config) {
-        Ok(result) => result,
-        Err(e) => {
-            eprintln!("❌ Failed to parse file: {}", e);
+    let language = match Language::from_extension(extension) {
+        Some(lang) => lang,
+        None => {
+            eprintln!("❌ Unsupported file extension: {}", extension);
             process::exit(1);
         }
     };
 
-    // Create dictionary
-    let dictionary = Dictionary::from_parse_result(parse_result, args.file_path.clone());
+    // Step 1: Extract AST blocks
+    let ast_parser = match ParserFactory::create_ast_parser(language) {
+        Ok(parser) => parser,
+        Err(e) => {
+            eprintln!("❌ No AST parser available for {}: {}", language.name(), e);
+            // Fallback to old pipeline
+            let parse_config = ParseConfig {
+                include_comments: args.include_comments,
+                include_imports: args.include_imports,
+                extract_descriptions: !args.debug,
+                ..ParseConfig::new()
+            };
+
+            let parse_result = match clikeyrs::parsers::parse_file(&args.file_path, parse_config) {
+                Ok(result) => result,
+                Err(e) => {
+                    eprintln!("❌ Failed to parse file: {}", e);
+                    process::exit(1);
+                }
+            };
+
+            let dictionary = Dictionary::from_parse_result(parse_result, args.file_path.clone());
+
+            if args.debug {
+                print_debug_info(&dictionary);
+                return;
+            }
+
+            let stats = dictionary.stats();
+            if !stats.has_sufficient_content() {
+                eprintln!("❌ Insufficient content for training.");
+                process::exit(1);
+            }
+
+            run_training_session(dictionary, args.max_time);
+            return;
+        }
+    };
+
+    // Read the source file
+    let source = match std::fs::read_to_string(&args.file_path) {
+        Ok(content) => content,
+        Err(e) => {
+            eprintln!("❌ Failed to read file: {}", e);
+            process::exit(1);
+        }
+    };
+
+    // Extract AST blocks
+    let ast_blocks = match AstParser::parse_source(&ast_parser, &source) {
+        Ok(blocks) => blocks,
+        Err(e) => {
+            eprintln!("❌ Failed to extract AST blocks: {}", e);
+            process::exit(1);
+        }
+    };
+
+    // Step 2: Format blocks
+    let formatter = formatters::create_formatter(language);
+    let formatted_blocks = match formatter.format_blocks(&ast_blocks) {
+        Ok(blocks) => blocks,
+        Err(e) => {
+            eprintln!("❌ Failed to format blocks: {}", e);
+            process::exit(1);
+        }
+    };
+
+    // Step 3: Create dictionary from formatted blocks
+    let dictionary = Dictionary::from_formatted_blocks(formatted_blocks, language);
 
     if args.debug {
         print_debug_info(&dictionary);
@@ -216,28 +283,8 @@ fn main() {
     // Print session info
     print_session_info(&stats, &session_config);
 
-    // Create and run training session
-    let mut session = dictionary.create_session(session_config);
-    let mut trainer = match TerminalTrainer::new() {
-        Ok(trainer) => trainer,
-        Err(e) => {
-            eprintln!("❌ Failed to initialize trainer: {}", e);
-            process::exit(1);
-        }
-    };
-
-    println!("\n🚀 Starting training session...");
-    println!("Press Ctrl+C to exit at any time.\n");
-
-    match trainer.run_session(&mut session) {
-        Ok(summary) => {
-            print_session_summary(&summary);
-        }
-        Err(e) => {
-            eprintln!("\n❌ Training session failed: {}", e);
-            process::exit(1);
-        }
-    }
+    // Run the training session
+    run_training_session(dictionary, args.max_time);
 }
 
 fn print_debug_info(dictionary: &Dictionary) {
@@ -334,6 +381,55 @@ fn print_session_summary(summary: &clikeyrs::dictionary::types::SessionSummary) 
 
         let result = clikeyrs::core::TrainingResult::from_statistics(stats);
         println!("\n{} {}", result.emoji(), result.message());
+    }
+}
+
+/// Run the training session with the given dictionary
+fn run_training_session(dictionary: Dictionary, max_time: Option<u32>) {
+    let stats = dictionary.stats();
+    if !stats.has_sufficient_content() {
+        eprintln!("❌ Insufficient content for training.");
+        eprintln!(
+            "   Found {} blocks with {} characters.",
+            stats.total_blocks, stats.total_characters
+        );
+        eprintln!("   Try a different file or add more content.");
+        process::exit(1);
+    }
+
+    // Create session configuration
+    let session_config = SessionConfig::default();
+
+    let session_config = if let Some(minutes) = max_time {
+        session_config.with_duration(std::time::Duration::from_secs(minutes as u64 * 60))
+    } else {
+        session_config
+    };
+
+    // Print session info
+    print_session_info(&stats, &session_config);
+
+    // Create and run training session
+    let mut session = dictionary.create_session(session_config);
+    let mut trainer = match TerminalTrainer::new() {
+        Ok(trainer) => trainer,
+        Err(e) => {
+            eprintln!("❌ Failed to initialize trainer: {}", e);
+            process::exit(1);
+        }
+    };
+
+    println!("\n🚀 Starting training session...");
+    println!("Press Ctrl+C to exit at any time.\n");
+
+    match trainer.run_session(&mut session) {
+        Ok(summary) => {
+            print_session_summary(&summary);
+        }
+        Err(e) => {
+            eprintln!("\n❌ Training session failed: {}", e);
+            process::exit(1);
+        }
     }
 }
 
