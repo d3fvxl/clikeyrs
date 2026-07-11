@@ -4,14 +4,16 @@
 //! initializes the application, and starts the training session.
 
 use clikeyrs::{
-    dictionary::SessionConfig, parsers::{ParseConfig, ParserFactory, AstParser},
-    formatters, ui::Trainer, Config, Dictionary, Result, TerminalTrainer,
-    core::{Language, AstBlock},
+    core::{AstBlock, Language},
+    dictionary::SessionConfig,
+    formatters,
+    parsers::{AstParser, ParseConfig, ParserFactory},
+    ui::Trainer,
+    Config, Dictionary, Result, TerminalTrainer,
 };
 use std::env;
 use std::path::Path;
 use std::process;
-
 
 /// Command-line arguments
 #[derive(Debug)]
@@ -88,9 +90,10 @@ impl Args {
                     if i >= args.len() {
                         return Err(clikeyrs::Error::Config("Missing seed value".to_string()));
                     }
-                    seed = Some(args[i].parse().map_err(|_| {
-                        clikeyrs::Error::Config("Invalid seed value".to_string())
-                    })?);
+                    seed =
+                        Some(args[i].parse().map_err(|_| {
+                            clikeyrs::Error::Config("Invalid seed value".to_string())
+                        })?);
                 }
                 _ => {
                     if args[i].starts_with('-') {
@@ -125,8 +128,6 @@ impl Args {
         })
     }
 }
-
-
 
 fn print_usage(program_name: &str) {
     println!("Usage: {} <file> [OPTIONS]", program_name);
@@ -279,7 +280,13 @@ fn main() {
     let dictionary = Dictionary::from_formatted_blocks(formatted_blocks.clone(), language);
 
     if args.debug {
-        print_debug_info_detailed(&ast_blocks, &formatted_blocks, &dictionary, language, args.debug_verbose);
+        print_debug_info_detailed(
+            &ast_blocks,
+            &formatted_blocks,
+            &dictionary,
+            language,
+            args.debug_verbose,
+        );
         return;
     }
 
@@ -300,7 +307,8 @@ fn main() {
 
     // Apply CLI arguments
     if let Some(minutes) = args.max_time {
-        session_config = session_config.with_duration(std::time::Duration::from_secs(minutes as u64 * 60));
+        session_config =
+            session_config.with_duration(std::time::Duration::from_secs(minutes as u64 * 60));
     }
 
     if let Some(seed) = args.seed {
@@ -331,7 +339,10 @@ fn print_debug_info(dictionary: &Dictionary) {
     println!("\nBlock type distribution:");
     println!("  Functions: {}", stats.block_type_distribution.functions);
     println!("  Types: {}", stats.block_type_distribution.types);
-    println!("  Expressions: {}", stats.block_type_distribution.expressions);
+    println!(
+        "  Expressions: {}",
+        stats.block_type_distribution.expressions
+    );
     println!("  Other: {}", stats.block_type_distribution.other);
 
     println!("\n📝 Block Details (showing first 10):");
@@ -364,17 +375,29 @@ fn print_debug_info(dictionary: &Dictionary) {
     }
 
     println!("\n📈 Quality Assessment:");
-    let empty_blocks = dictionary.blocks().iter().filter(|b| b.text_content().trim().is_empty()).count();
+    let empty_blocks = dictionary
+        .blocks()
+        .iter()
+        .filter(|b| b.text_content().trim().is_empty())
+        .count();
     if empty_blocks > 0 {
         println!("  ⚠️  {} empty blocks detected", empty_blocks);
     }
 
-    let tiny_blocks = dictionary.blocks().iter().filter(|b| b.char_count() < 10).count();
+    let tiny_blocks = dictionary
+        .blocks()
+        .iter()
+        .filter(|b| b.char_count() < 10)
+        .count();
     if tiny_blocks > 0 {
         println!("  📏 {} very small blocks (< 10 chars)", tiny_blocks);
     }
 
-    let large_blocks = dictionary.blocks().iter().filter(|b| b.char_count() > 200).count();
+    let large_blocks = dictionary
+        .blocks()
+        .iter()
+        .filter(|b| b.char_count() > 200)
+        .count();
     if large_blocks > 0 {
         println!("  📐 {} large blocks (> 200 chars)", large_blocks);
     }
@@ -402,28 +425,41 @@ fn print_debug_info_detailed(
 
     println!("\n🔍 DEBUG MODE - Code Block Extraction & Formatting");
     println!("═══════════════════════════════════════════════════");
-    println!("Language: {} | Parser: AST | Formatter: {}",
-             language.name(),
-             if language == Language::Rust { "prettyplease" } else { "fallback" });
-    println!("Extracted: {} blocks | Formatted: {} blocks | Success: {:.0}%",
-             ast_blocks.len(),
-             formatted_blocks.len(),
-             (formatted_blocks.len() as f64 / ast_blocks.len() as f64) * 100.0);
+    println!(
+        "Language: {} | Parser: AST | Formatter: {}",
+        language.name(),
+        if language == Language::Rust {
+            "prettyplease"
+        } else {
+            "fallback"
+        }
+    );
+    println!(
+        "Extracted: {} blocks | Formatted: {} blocks | Success: {:.0}%",
+        ast_blocks.len(),
+        formatted_blocks.len(),
+        (formatted_blocks.len() as f64 / ast_blocks.len() as f64) * 100.0
+    );
 
     println!("\n📋 Extracted Code Blocks:");
     println!("─────────────────────────");
 
-    let max_display = if verbose { ast_blocks.len() } else { 5.min(ast_blocks.len()) };
-    for i in 0..max_display {
-        let ast_block = &ast_blocks[i];
+    let max_display = if verbose {
+        ast_blocks.len()
+    } else {
+        5.min(ast_blocks.len())
+    };
+    for (i, ast_block) in ast_blocks.iter().enumerate().take(max_display) {
         let formatted = formatted_blocks.get(i);
 
-        println!("\n{} {} | Lines {}-{} | {} chars",
-                format!("{:2}.", i + 1),
-                ast_block.block_type,
-                ast_block.start_line,
-                ast_block.end_line,
-                ast_block.char_count());
+        println!(
+            "\n{:2}. {} | Lines {}-{} | {} chars",
+            i + 1,
+            ast_block.block_type,
+            ast_block.start_line,
+            ast_block.end_line,
+            ast_block.char_count()
+        );
 
         println!("    ┌─ Original Source:");
         for line in ast_block.source_text.lines() {
@@ -456,13 +492,25 @@ fn print_debug_info_detailed(
     let tiny_blocks = ast_blocks.iter().filter(|b| b.char_count() < 20).count();
     let large_blocks = ast_blocks.iter().filter(|b| b.char_count() > 200).count();
 
-    println!("\n📊 Block Quality: {} total, {} tiny (<20 chars), {} large (>200 chars), {} empty",
-             ast_blocks.len(), tiny_blocks, large_blocks, empty_blocks);
+    println!(
+        "\n📊 Block Quality: {} total, {} tiny (<20 chars), {} large (>200 chars), {} empty",
+        ast_blocks.len(),
+        tiny_blocks,
+        large_blocks,
+        empty_blocks
+    );
 
     if verbose {
-        println!("\nShowing all {} blocks with complete content", ast_blocks.len());
+        println!(
+            "\nShowing all {} blocks with complete content",
+            ast_blocks.len()
+        );
     } else {
-        println!("\nShowing first {} blocks. Use --debug-verbose to see all {} blocks", max_display, ast_blocks.len());
+        println!(
+            "\nShowing first {} blocks. Use --debug-verbose to see all {} blocks",
+            max_display,
+            ast_blocks.len()
+        );
     }
 }
 

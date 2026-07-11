@@ -76,8 +76,9 @@ impl LayoutManager {
         self.current_layout = Some(layout);
 
         // Safe access - we just set it above
-        Ok(self.current_layout.as_ref()
-            .ok_or(LayoutError::InvalidConfiguration)?)
+        self.current_layout
+            .as_ref()
+            .ok_or(LayoutError::InvalidConfiguration)
     }
 
     /// Get the current layout
@@ -110,11 +111,11 @@ impl LayoutManager {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3),      // Header
-                Constraint::Min(3),         // Content (minimal)
-                Constraint::Length(1),      // Progress
-                Constraint::Length(2),      // Stats (compact)
-                Constraint::Length(2),      // Footer
+                Constraint::Length(3), // Header
+                Constraint::Min(3),    // Content (minimal)
+                Constraint::Length(1), // Progress
+                Constraint::Length(2), // Stats (compact)
+                Constraint::Length(2), // Footer
             ])
             .split(area);
 
@@ -128,11 +129,31 @@ impl LayoutManager {
                 height: area.height.saturating_sub(2),
             };
             return AppLayout {
-                header: Rect { x: area.x, y: area.y, width: area.width, height: 1 },
+                header: Rect {
+                    x: area.x,
+                    y: area.y,
+                    width: area.width,
+                    height: 1,
+                },
                 content: fallback_content,
-                progress: Rect { x: area.x, y: area.y + area.height - 1, width: area.width, height: 0 },
-                stats: Rect { x: area.x, y: area.y + area.height - 1, width: area.width, height: 0 },
-                footer: Rect { x: area.x, y: area.y + area.height - 1, width: area.width, height: 1 },
+                progress: Rect {
+                    x: area.x,
+                    y: area.y + area.height - 1,
+                    width: area.width,
+                    height: 0,
+                },
+                stats: Rect {
+                    x: area.x,
+                    y: area.y + area.height - 1,
+                    width: area.width,
+                    height: 0,
+                },
+                footer: Rect {
+                    x: area.x,
+                    y: area.y + area.height - 1,
+                    width: area.width,
+                    height: 1,
+                },
                 total: area,
             };
         }
@@ -152,11 +173,11 @@ impl LayoutManager {
         let chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3),      // Header
-                Constraint::Min(8),         // Content
-                Constraint::Length(1),      // Progress
-                Constraint::Length(5),      // Stats
-                Constraint::Length(3),      // Footer
+                Constraint::Length(3), // Header
+                Constraint::Min(8),    // Content
+                Constraint::Length(1), // Progress
+                Constraint::Length(5), // Stats
+                Constraint::Length(3), // Footer
             ])
             .split(area);
 
@@ -182,9 +203,9 @@ impl LayoutManager {
         let main_chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3),      // Header
-                Constraint::Min(12),        // Main content area
-                Constraint::Length(3),      // Footer
+                Constraint::Length(3), // Header
+                Constraint::Min(12),   // Main content area
+                Constraint::Length(3), // Footer
             ])
             .split(area);
 
@@ -211,8 +232,8 @@ impl LayoutManager {
         let code_chunks = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Min(8),         // Code
-                Constraint::Length(1),      // Progress
+                Constraint::Min(8),    // Code
+                Constraint::Length(1), // Progress
             ])
             .split(content_chunks[0]);
 
@@ -234,9 +255,7 @@ impl LayoutManager {
     /// Check if current layout is valid
     pub fn is_layout_valid(&self) -> bool {
         if let Some(layout) = &self.current_layout {
-            layout.content.height >= 3 &&
-            layout.content.width >= 20 &&
-            layout.stats.height >= 2
+            layout.content.height >= 3 && layout.content.width >= 20 && layout.stats.height >= 2
         } else {
             false
         }
@@ -264,11 +283,11 @@ impl Default for LayoutManager {
 /// Layout statistics for analysis
 #[derive(Debug, Clone)]
 pub struct LayoutStats {
-    pub total_area: u16,
-    pub content_area: u16,
+    pub total_area: u32,
+    pub content_area: u32,
     pub header_height: u16,
     pub footer_height: u16,
-    pub stats_area: u16,
+    pub stats_area: u32,
     pub content_ratio: f64,
 }
 
@@ -338,7 +357,11 @@ mod tests {
         let result = manager.calculate_layout(small_area);
         assert!(result.is_err());
 
-        if let Err(LayoutError::InsufficientSpace { available, required }) = result {
+        if let Err(LayoutError::InsufficientSpace {
+            available,
+            required,
+        }) = result
+        {
             assert_eq!(available, (20, 5));
             assert_eq!(required, (40, 10));
         } else {
@@ -387,13 +410,22 @@ mod tests {
         let manager = LayoutManager::new();
 
         let small_area = Rect::new(0, 0, 50, 15);
-        assert_eq!(manager.determine_layout_style(small_area), LayoutStyle::Compact);
+        assert_eq!(
+            manager.determine_layout_style(small_area),
+            LayoutStyle::Compact
+        );
 
         let medium_area = Rect::new(0, 0, 80, 25);
-        assert_eq!(manager.determine_layout_style(medium_area), LayoutStyle::Standard);
+        assert_eq!(
+            manager.determine_layout_style(medium_area),
+            LayoutStyle::Standard
+        );
 
         let large_area = Rect::new(0, 0, 120, 35);
-        assert_eq!(manager.determine_layout_style(large_area), LayoutStyle::Detailed);
+        assert_eq!(
+            manager.determine_layout_style(large_area),
+            LayoutStyle::Detailed
+        );
     }
 
     #[test]

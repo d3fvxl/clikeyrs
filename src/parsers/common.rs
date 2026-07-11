@@ -152,8 +152,6 @@ impl CommonParser {
 
         (tokens, end)
     }
-
-
 }
 
 impl LanguageParser for CommonParser {
@@ -351,8 +349,7 @@ impl LanguageParser for CommonParser {
             let token_line = token.line_number;
             if token_line > last_line + 1 && !current_group.is_empty() {
                 // Gap detected, create a block
-                let block =
-                    SemanticBlock::new(current_group, SemanticBlockType::Expression);
+                let block = SemanticBlock::new(current_group, SemanticBlockType::Expression);
                 blocks.push(block);
                 current_group = vec![token];
             } else {
@@ -363,8 +360,7 @@ impl LanguageParser for CommonParser {
 
         // Add final group
         if !current_group.is_empty() {
-            let block =
-                SemanticBlock::new(current_group, SemanticBlockType::Expression);
+            let block = SemanticBlock::new(current_group, SemanticBlockType::Expression);
             blocks.push(block);
         }
 
@@ -491,5 +487,280 @@ mod tests {
         assert_eq!(tokens[0].token_type, TokenType::Identifier);
         assert_eq!(tokens[1].token_type, TokenType::Operator);
         assert_eq!(tokens[2].token_type, TokenType::Literal);
+    }
+
+    #[test]
+    fn test_line_classification_all_types() {
+        let parser = CommonParser::new(Language::Python);
+
+        assert_eq!(parser.classify_line(""), LineType::Empty);
+        assert_eq!(parser.classify_line("   "), LineType::Empty);
+        assert_eq!(
+            parser.classify_line("// C-style comment"),
+            LineType::Comment
+        );
+        assert_eq!(parser.classify_line("/* block comment"), LineType::Comment);
+        assert_eq!(
+            parser.classify_line("from os import path"),
+            LineType::Import
+        );
+        assert_eq!(parser.classify_line("use std::io;"), LineType::Import);
+        assert_eq!(parser.classify_line("using System;"), LineType::Import);
+        assert_eq!(parser.classify_line("class Widget {"), LineType::Type);
+        assert_eq!(parser.classify_line("struct Point {"), LineType::Type);
+        assert_eq!(parser.classify_line("if ready {"), LineType::Control);
+        assert_eq!(parser.classify_line("do_stuff()"), LineType::Expression);
+        assert_eq!(
+            parser.classify_line("const value = 10"),
+            LineType::Declaration
+        );
+    }
+
+    #[test]
+    fn test_tokenize_line_token_types() {
+        let parser = CommonParser::new(Language::Python);
+
+        // Comment token consumes the rest of the line
+        let tokens = parser.tokenize_line("# a comment", 1).unwrap();
+        assert_eq!(tokens.len(), 1);
+        assert_eq!(tokens[0].token_type, TokenType::Comment);
+
+        // String literal is matched as a single literal token
+        let tokens = parser.tokenize_line("name = \"hello world\"", 2).unwrap();
+        let literal = tokens
+            .iter()
+            .find(|t| t.token_type == TokenType::Literal)
+            .unwrap();
+        assert_eq!(literal.content, "\"hello world\"");
+
+        // Number with exponent notation
+        let tokens = parser.tokenize_line("y = 1.5e3", 3).unwrap();
+        assert!(tokens
+            .iter()
+            .any(|t| t.token_type == TokenType::Literal && t.content == "1.5e3"));
+
+        // Unknown character falls back to a single operator token
+        let tokens = parser.tokenize_line("@decorator", 4).unwrap();
+        assert_eq!(tokens[0].content, "@");
+        assert_eq!(tokens[0].token_type, TokenType::Operator);
+        assert_eq!(tokens[1].token_type, TokenType::Identifier);
+    }
+
+    #[test]
+    fn test_parse_source_python_snippet() {
+        let parser = CommonParser::new(Language::Python);
+        let source = r#"# Module docstring comment
+import os
+from sys import argv
+
+def greet(name):
+    message = "several words in a string"
+    return message
+
+x = 1
+"#;
+
+        let config = ParseConfig::new().with_min_block_size(1);
+        let result = parser.parse_source(source, config).unwrap();
+
+        assert_eq!(result.language, Language::Python);
+        assert_eq!(result.stats.total_lines, 9);
+        assert!(result.stats.blocks_created >= 3);
+        assert!(!result.blocks.is_empty());
+        assert!(!result.tokens.is_empty());
+
+        // Comment and import blocks should be present with defaults
+        assert!(result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::CommentBlock));
+        assert!(result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::ImportGroup));
+    }
+
+    #[test]
+    fn test_parse_source_multiline_string_literal() {
+        let parser = CommonParser::new(Language::Python);
+        let source = "text = \"\"\"first line\nsecond line\nthird line\"\"\"\nresult = len(text)\n";
+
+        let config = ParseConfig::new().with_min_block_size(1);
+        let result = parser.parse_source(source, config).unwrap();
+
+        assert_eq!(result.stats.total_lines, 4);
+        assert!(!result.blocks.is_empty());
+
+        // The multiline string contents should survive tokenization
+        let all_text: String = result
+            .blocks
+            .iter()
+            .map(|b| b.text_content())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(all_text.contains("second"));
+        assert!(all_text.contains("third"));
+    }
+
+    #[test]
+    fn test_parse_source_excludes_comments_and_imports() {
+        let parser = CommonParser::new(Language::Python);
+        let source = "# only a comment\nimport os\nvalue = 42\n";
+
+        let config = ParseConfig::new()
+            .with_min_block_size(1)
+            .with_comments(false)
+            .with_imports(false);
+        let result = parser.parse_source(source, config).unwrap();
+
+        assert!(!result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::CommentBlock));
+        assert!(!result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::ImportGroup));
+        assert!(result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::DeclarationGroup));
+    }
+
+    #[test]
+    fn test_parse_source_brace_delimited_blocks() {
+        let parser = CommonParser::new(Language::JavaScript);
+        let source = r#"function add(a, b) {
+    return a + b;
+}
+
+class Counter {
+    count = 0;
+}
+
+if (enabled) {
+    run();
+}
+"#;
+
+        let config = ParseConfig::new().with_min_block_size(1);
+        let result = parser.parse_source(source, config).unwrap();
+
+        assert!(result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::FunctionDefinition));
+        assert!(result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::TypeDefinition));
+        assert!(result
+            .blocks
+            .iter()
+            .any(|b| b.block_type == SemanticBlockType::ControlFlow));
+    }
+
+    #[test]
+    fn test_parse_source_incomplete_function_falls_back_to_expression() {
+        let parser = CommonParser::new(Language::Python);
+        // Function-like line without any brace-delimited body
+        let source = "def compute(a, b):\n";
+
+        let config = ParseConfig::new().with_min_block_size(1);
+        let result = parser.parse_source(source, config).unwrap();
+
+        assert_eq!(result.blocks.len(), 1);
+        assert_eq!(result.blocks[0].block_type, SemanticBlockType::Expression);
+    }
+
+    #[test]
+    fn test_parse_source_splits_oversized_blocks() {
+        let parser = CommonParser::new(Language::Python);
+        let source = "very_long_variable_name = another_long_name + yet_another_long_identifier\n";
+
+        let config = ParseConfig::new()
+            .with_min_block_size(1)
+            .with_max_block_size(20);
+        let result = parser.parse_source(source, config).unwrap();
+
+        assert!(result.stats.blocks_split >= 1);
+        assert!(result.blocks.len() > 1);
+    }
+
+    #[test]
+    fn test_find_matching_delimiter() {
+        let parser = CommonParser::new(Language::JavaScript);
+        let lines = vec!["function f() {", "  inner();", "}"];
+
+        assert_eq!(parser.find_matching_delimiter(&lines, 0, '{', '}'), Some(2));
+
+        let unclosed = vec!["function f() {", "  inner();"];
+        assert_eq!(parser.find_matching_delimiter(&unclosed, 0, '{', '}'), None);
+    }
+
+    #[test]
+    fn test_group_into_blocks_by_line_gaps() {
+        let parser = CommonParser::new(Language::Python);
+        let make_token = |content: &str, line: usize| {
+            Token::new(
+                content.to_string(),
+                TokenType::Identifier,
+                line,
+                0,
+                Language::Python,
+            )
+        };
+
+        let tokens = vec![
+            make_token("alpha", 1),
+            make_token("beta", 2),
+            // Gap between line 2 and line 5 should start a new block
+            make_token("gamma", 5),
+        ];
+
+        let blocks = parser
+            .group_into_blocks(tokens, &ParseConfig::new())
+            .unwrap();
+
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0].tokens.len(), 2);
+        assert_eq!(blocks[1].tokens.len(), 1);
+        assert_eq!(blocks[1].tokens[0].content, "gamma");
+    }
+
+    #[test]
+    fn test_syntax_highlighting_styles() {
+        let parser = CommonParser::new(Language::Python);
+        let make_token =
+            |token_type: TokenType| Token::new("x".to_string(), token_type, 1, 0, Language::Python);
+
+        assert_eq!(
+            parser.highlight_token(&make_token(TokenType::Keyword)),
+            HighlightStyle::fg(colors::BLUE)
+        );
+        assert_eq!(
+            parser.highlight_token(&make_token(TokenType::Function)),
+            HighlightStyle::fg(colors::YELLOW)
+        );
+        assert_eq!(
+            parser.highlight_token(&make_token(TokenType::Type)),
+            HighlightStyle::fg(colors::CYAN)
+        );
+        assert_eq!(
+            parser.highlight_token(&make_token(TokenType::Literal)),
+            HighlightStyle::fg(colors::GREEN)
+        );
+        assert_eq!(
+            parser.highlight_token(&make_token(TokenType::Comment)),
+            HighlightStyle::fg(colors::BRIGHT_BLACK)
+        );
+        assert_eq!(
+            parser.highlight_token(&make_token(TokenType::Identifier)),
+            HighlightStyle::fg(colors::WHITE)
+        );
+        assert_eq!(
+            parser.highlight_token(&make_token(TokenType::Operator)),
+            HighlightStyle::fg(colors::MAGENTA)
+        );
     }
 }

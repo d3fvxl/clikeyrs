@@ -10,7 +10,7 @@ use ratatui::{
     layout::{Alignment, Rect},
     style::Style,
     text::{Line, Span, Text},
-    widgets::{Paragraph, Wrap, Widget as RatatuiWidget},
+    widgets::{Paragraph, Widget as RatatuiWidget, Wrap},
 };
 use std::collections::HashMap;
 
@@ -65,8 +65,6 @@ impl CodeDisplayWidget {
         self
     }
 
-
-
     /// Set widget title
     pub fn title(&mut self, title: impl Into<String>) -> &mut Self {
         self.title = Some(title.into());
@@ -78,8 +76,6 @@ impl CodeDisplayWidget {
         self.focused = focused;
         self
     }
-
-
 
     /// Convert content to styled text with typing feedback
     fn create_styled_text(&self, theme: &Theme) -> Text<'_> {
@@ -104,7 +100,8 @@ impl CodeDisplayWidget {
 
                     // Add line number for next line if enabled
                     if self.show_line_numbers {
-                        current_line_spans.push(Span::styled("    ", theme.typography.special.subtle));
+                        current_line_spans
+                            .push(Span::styled("    ", theme.typography.special.subtle));
                     }
 
                     char_index += 1;
@@ -130,7 +127,10 @@ impl CodeDisplayWidget {
 
         // Ensure we don't have empty output
         if text_lines.is_empty() {
-            text_lines.push(Line::from(vec![Span::styled(" ", theme.typography.code.pending)]));
+            text_lines.push(Line::from(vec![Span::styled(
+                " ",
+                theme.typography.code.pending,
+            )]));
         }
 
         Text::from(text_lines)
@@ -246,8 +246,6 @@ impl CodeDisplayBuilder {
         self
     }
 
-
-
     /// Set widget title
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.widget.title(title);
@@ -263,7 +261,6 @@ impl CodeDisplayBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
 
     #[test]
     fn test_code_display_creation() {
@@ -348,5 +345,120 @@ mod tests {
         assert_eq!(widget.title, Some("Test Code".to_string()));
     }
 
+    /// Collect the symbols of a buffer row into a plain string
+    fn buffer_row(buf: &Buffer, y: u16) -> String {
+        let area = buf.area;
+        (area.x..area.x + area.width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
+    }
 
+    /// Check whether the buffer contains the given text on any row
+    fn buffer_contains(buf: &Buffer, needle: &str) -> bool {
+        let area = buf.area;
+        (area.y..area.y + area.height).any(|y| buffer_row(buf, y).contains(needle))
+    }
+
+    #[test]
+    fn test_char_styles_by_typing_state() {
+        let theme = crate::ui::theme::Theme::default();
+        let mut widget = CodeDisplayWidget::new("abcd");
+        widget.set_cursor_position(2);
+        widget.record_error(0, true);
+
+        // Typed with error
+        assert_eq!(
+            widget.get_char_style(0, &theme),
+            theme.typography.code.error
+        );
+        // Typed correctly
+        assert_eq!(
+            widget.get_char_style(1, &theme),
+            theme.typography.code.correct
+        );
+        // Cursor position
+        assert_eq!(
+            widget.get_char_style(2, &theme),
+            theme.typography.code.cursor
+        );
+        // Not yet typed
+        assert_eq!(
+            widget.get_char_style(3, &theme),
+            theme.typography.code.pending
+        );
+    }
+
+    #[test]
+    fn test_empty_content() {
+        let widget = CodeDisplayWidget::new("");
+        assert_eq!(widget.progress_percentage(), 100.0);
+        assert_eq!(widget.accuracy_percentage(), 100.0);
+        assert_eq!(widget.error_count(), 0);
+
+        // Empty content still produces a placeholder line
+        let theme = crate::ui::theme::Theme::default();
+        let text = widget.create_styled_text(&theme);
+        assert_eq!(text.lines.len(), 1);
+    }
+
+    #[test]
+    fn test_error_count_filters_untyped_positions() {
+        let mut widget = CodeDisplayWidget::new("hello");
+        widget.record_error(1, true);
+        widget.record_error(4, true);
+
+        // Nothing typed yet
+        assert_eq!(widget.error_count(), 0);
+
+        // Only errors before the cursor count
+        widget.set_cursor_position(3);
+        assert_eq!(widget.error_count(), 1);
+
+        widget.set_cursor_position(5);
+        assert_eq!(widget.error_count(), 2);
+    }
+
+    #[test]
+    fn test_render_focused_with_title() {
+        let theme = crate::ui::theme::Theme::default();
+        let mut widget = CodeDisplayWidget::new("fn main() {}");
+        widget
+            .title("Practice")
+            .set_focused(true)
+            .set_cursor_position(3);
+
+        let area = Rect::new(0, 0, 30, 5);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Practice"));
+        assert!(buffer_contains(&buf, "fn main() {}"));
+    }
+
+    #[test]
+    fn test_render_unfocused_multiline_with_line_numbers() {
+        let theme = crate::ui::theme::Theme::default();
+        let mut widget = CodeDisplayWidget::new("let a = 1;\n\tlet b = 2;");
+        widget.show_line_numbers(true);
+
+        let area = Rect::new(0, 0, 30, 6);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "let a = 1;"));
+        // Tab is displayed as four spaces after the line-number gutter
+        assert!(buffer_contains(&buf, "let b = 2;"));
+    }
+
+    #[test]
+    fn test_preferred_size_follows_content() {
+        let widget = CodeDisplayWidget::new("one\ntwo\nthree");
+        let available = Rect::new(0, 0, 80, 24);
+        assert_eq!(widget.preferred_size(available), (80, 5)); // 3 lines + borders
+
+        let tall = CodeDisplayWidget::new("a\n".repeat(50));
+        assert_eq!(tall.preferred_size(available), (80, 24)); // Clamped to available
+
+        assert_eq!(widget.min_size(), (40, 10));
+    }
 }

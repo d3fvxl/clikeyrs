@@ -52,3 +52,62 @@ impl Language {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL_LANGUAGES: [Language; 4] = [
+        Language::Rust,
+        Language::Python,
+        Language::JavaScript,
+        Language::Go,
+    ];
+
+    #[test]
+    fn test_language_extension() {
+        assert_eq!(Language::Rust.extension(), "rs");
+        assert_eq!(Language::Python.extension(), "py");
+        assert_eq!(Language::JavaScript.extension(), "js");
+        assert_eq!(Language::Go.extension(), "go");
+    }
+
+    #[test]
+    fn test_language_from_extension() {
+        assert_eq!(Language::from_extension("rs"), Some(Language::Rust));
+        assert_eq!(Language::from_extension("py"), Some(Language::Python));
+        assert_eq!(Language::from_extension("js"), Some(Language::JavaScript));
+        assert_eq!(Language::from_extension("go"), Some(Language::Go));
+    }
+
+    #[test]
+    fn test_language_from_extension_case_insensitive() {
+        assert_eq!(Language::from_extension("RS"), Some(Language::Rust));
+        assert_eq!(Language::from_extension("Py"), Some(Language::Python));
+    }
+
+    #[test]
+    fn test_language_from_extension_unknown() {
+        assert_eq!(Language::from_extension("txt"), None);
+        assert_eq!(Language::from_extension(""), None);
+        assert_eq!(Language::from_extension("cpp"), None);
+    }
+
+    #[test]
+    fn test_language_name() {
+        assert_eq!(Language::Rust.name(), "Rust");
+        assert_eq!(Language::Python.name(), "Python");
+        assert_eq!(Language::JavaScript.name(), "JavaScript");
+        assert_eq!(Language::Go.name(), "Go");
+    }
+
+    #[test]
+    fn test_language_extension_round_trip() {
+        for language in ALL_LANGUAGES {
+            assert_eq!(
+                Language::from_extension(language.extension()),
+                Some(language)
+            );
+        }
+    }
+}

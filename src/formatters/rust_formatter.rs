@@ -124,13 +124,14 @@ impl RustFormatter {
         let trimmed = source.trim();
 
         // Don't wrap if it already looks like a complete item
-        if trimmed.starts_with("fn ") ||
-           trimmed.starts_with("struct ") ||
-           trimmed.starts_with("enum ") ||
-           trimmed.starts_with("impl ") ||
-           trimmed.starts_with("use ") ||
-           trimmed.starts_with("mod ") ||
-           trimmed.starts_with("pub ") {
+        if trimmed.starts_with("fn ")
+            || trimmed.starts_with("struct ")
+            || trimmed.starts_with("enum ")
+            || trimmed.starts_with("impl ")
+            || trimmed.starts_with("use ")
+            || trimmed.starts_with("mod ")
+            || trimmed.starts_with("pub ")
+        {
             return source.to_string();
         }
 
@@ -145,17 +146,13 @@ impl RustFormatter {
             let lines: Vec<&str> = formatted.lines().collect();
             if lines.len() > 2 {
                 // Skip first and last line, remove one level of indentation
-                let body_lines = &lines[1..lines.len()-1];
+                let body_lines = &lines[1..lines.len() - 1];
                 let dedented: Vec<String> = body_lines
                     .iter()
                     .map(|line| {
-                        if line.starts_with("    ") {
-                            &line[4..]
-                        } else if line.starts_with('\t') {
-                            &line[1..]
-                        } else {
-                            line
-                        }
+                        line.strip_prefix("    ")
+                            .or_else(|| line.strip_prefix('\t'))
+                            .unwrap_or(line)
                     })
                     .map(|s| s.to_string())
                     .collect();
@@ -194,10 +191,16 @@ impl CodeFormatter for RustFormatter {
                 // If direct formatting fails, try wrapping in function
                 let wrapped = self.try_wrap_in_function(source);
                 match self.format_rust_code(&wrapped) {
-                    Ok(formatted) => Ok(self.extract_from_wrapper(&formatted).trim_end_matches('\n').to_string()),
+                    Ok(formatted) => Ok(self
+                        .extract_from_wrapper(&formatted)
+                        .trim_end_matches('\n')
+                        .to_string()),
                     Err(_) => {
                         // Final fallback: apply basic formatting
-                        Ok(self.apply_basic_formatting(source).trim_end_matches('\n').to_string())
+                        Ok(self
+                            .apply_basic_formatting(source)
+                            .trim_end_matches('\n')
+                            .to_string())
                     }
                 }
             }
@@ -211,13 +214,7 @@ mod tests {
     use crate::core::ast_block::{AstBlock, AstBlockType};
 
     fn create_rust_ast_block(content: &str, block_type: AstBlockType) -> AstBlock {
-        AstBlock::new(
-            block_type,
-            Language::Rust,
-            content.to_string(),
-            1,
-            1,
-        )
+        AstBlock::new(block_type, Language::Rust, content.to_string(), 1, 1)
     }
 
     #[test]
@@ -314,9 +311,7 @@ mod tests {
 
     #[test]
     fn test_custom_config() {
-        let config = FormatConfig::new()
-            .with_indent_size(2)
-            .with_tabs(true);
+        let config = FormatConfig::new().with_indent_size(2).with_tabs(true);
 
         let formatter = RustFormatter::with_config(config);
         assert_eq!(formatter.config.indent_size, 2);
@@ -514,9 +509,7 @@ where
 
     #[test]
     fn test_consistent_indentation_with_spaces() {
-        let config = FormatConfig::new()
-            .with_indent_size(4)
-            .with_tabs(false);
+        let config = FormatConfig::new().with_indent_size(4).with_tabs(false);
         let formatter = RustFormatter::with_config(config);
 
         let source = r#"fn nested_function(){if true{let x=1;if x>0{println!("positive");}else{println!("zero or negative");}}}"#;
@@ -529,23 +522,37 @@ where
         let lines: Vec<&str> = formatted.lines().collect();
 
         // Validate 4-space indentation at each level
-        let if_line = lines.iter().find(|line| line.contains("if true"))
+        let if_line = lines
+            .iter()
+            .find(|line| line.contains("if true"))
             .expect("Should have if statement");
-        assert!(if_line.starts_with("    "), "First level should be 4 spaces");
+        assert!(
+            if_line.starts_with("    "),
+            "First level should be 4 spaces"
+        );
 
-        let let_line = lines.iter().find(|line| line.contains("let x = 1"))
+        let let_line = lines
+            .iter()
+            .find(|line| line.contains("let x = 1"))
             .expect("Should have let binding");
-        assert!(let_line.starts_with("        "), "Second level should be 8 spaces");
+        assert!(
+            let_line.starts_with("        "),
+            "Second level should be 8 spaces"
+        );
 
-        let println_line = lines.iter().find(|line| line.contains("println!(\"positive\")"))
+        let println_line = lines
+            .iter()
+            .find(|line| line.contains("println!(\"positive\")"))
             .expect("Should have println statement");
-        assert!(println_line.starts_with("            "), "Third level should be 12 spaces");
+        assert!(
+            println_line.starts_with("            "),
+            "Third level should be 12 spaces"
+        );
     }
 
     #[test]
     fn test_consistent_indentation_with_tabs() {
-        let config = FormatConfig::new()
-            .with_tabs(true);
+        let config = FormatConfig::new().with_tabs(true);
         let formatter = RustFormatter::with_config(config);
 
         let source = "impl MyStruct{fn method(&self){match self.value{Some(x)=>println!(\"{}\",x),None=>println!(\"empty\")}}}";
@@ -565,7 +572,11 @@ where
                 if line.trim().starts_with("fn") || line.trim().starts_with("match") {
                     let tab_count = line.chars().take_while(|&c| c == '\t').count();
                     let space_count = line.chars().take_while(|&c| c == ' ').count();
-                    assert!(tab_count > 0 || space_count == 0, "Should use tabs for indentation: '{}'", line);
+                    assert!(
+                        tab_count > 0 || space_count == 0,
+                        "Should use tabs for indentation: '{}'",
+                        line
+                    );
                 }
             }
         }
@@ -583,20 +594,29 @@ where
         let formatted = result.unwrap();
 
         // Opening braces should be on same line as declaration
-        assert!(formatted.contains("fn test() {") || formatted.contains("fn test()\n{"),
-            "Function brace placement should be consistent");
+        assert!(
+            formatted.contains("fn test() {") || formatted.contains("fn test()\n{"),
+            "Function brace placement should be consistent"
+        );
 
         if formatted.contains("if true {") {
-            assert!(formatted.contains("if true {"), "If statement brace should be on same line");
+            assert!(
+                formatted.contains("if true {"),
+                "If statement brace should be on same line"
+            );
         }
 
         if formatted.contains("} else {") {
-            assert!(formatted.contains("} else {"), "Else brace should follow Rust conventions");
+            assert!(
+                formatted.contains("} else {"),
+                "Else brace should follow Rust conventions"
+            );
         }
 
         // Closing braces should be properly aligned
         let lines: Vec<&str> = formatted.lines().collect();
-        let closing_braces: Vec<&str> = lines.iter()
+        let closing_braces: Vec<&str> = lines
+            .iter()
             .filter(|line| line.trim() == "}")
             .copied()
             .collect();
@@ -604,15 +624,19 @@ where
         for brace_line in closing_braces {
             // Closing brace should be at appropriate indentation level
             let leading_whitespace = brace_line.len() - brace_line.trim_start().len();
-            assert!(leading_whitespace % 4 == 0 || brace_line.starts_with('\t'),
-                "Closing brace should be properly indented: '{}'", brace_line);
+            assert!(
+                leading_whitespace % 4 == 0 || brace_line.starts_with('\t'),
+                "Closing brace should be properly indented: '{}'",
+                brace_line
+            );
         }
     }
 
     #[test]
     fn test_operator_spacing_normalization() {
         let formatter = RustFormatter::new();
-        let source = "fn operators(){let a=1+2*3-4/2;let b=a==6&&true||false;let c=&mut vec![1,2,3];}";
+        let source =
+            "fn operators(){let a=1+2*3-4/2;let b=a==6&&true||false;let c=&mut vec![1,2,3];}";
         let block = create_rust_ast_block(source, AstBlockType::CompleteFunction);
 
         let result = formatter.format_block(&block);
@@ -622,25 +646,43 @@ where
 
         // Arithmetic operators should have proper spacing
         if formatted.contains("1 + 2") {
-            assert!(formatted.contains("1 + 2 * 3 - 4 / 2"), "Arithmetic operators should have spaces");
+            assert!(
+                formatted.contains("1 + 2 * 3 - 4 / 2"),
+                "Arithmetic operators should have spaces"
+            );
         }
 
         // Comparison and logical operators should have proper spacing
         if formatted.contains(" == ") {
-            assert!(!formatted.contains("a==6"), "Comparison operators should have spaces");
+            assert!(
+                !formatted.contains("a==6"),
+                "Comparison operators should have spaces"
+            );
         }
 
         if formatted.contains(" && ") {
-            assert!(!formatted.contains("6&&true"), "Logical operators should have spaces");
+            assert!(
+                !formatted.contains("6&&true"),
+                "Logical operators should have spaces"
+            );
         }
 
         // References and dereferencing should be handled correctly
-        assert!(!formatted.contains("& mut"), "Reference operator should not have space after &");
+        assert!(
+            !formatted.contains("& mut"),
+            "Reference operator should not have space after &"
+        );
 
         // Commas should have space after but not before
         if formatted.contains("vec![1, 2, 3]") {
-            assert!(!formatted.contains("vec![1,2,3]"), "Commas should have space after");
-            assert!(!formatted.contains("vec![1 ,2 ,3]"), "Commas should not have space before");
+            assert!(
+                !formatted.contains("vec![1,2,3]"),
+                "Commas should have space after"
+            );
+            assert!(
+                !formatted.contains("vec![1 ,2 ,3]"),
+                "Commas should not have space before"
+            );
         }
     }
 
@@ -656,9 +698,11 @@ where
         let formatted = result.unwrap();
 
         // Check that there's no trailing newline
-        assert!(!formatted.ends_with('\n'),
+        assert!(
+            !formatted.ends_with('\n'),
             "Formatted function should not end with newline, but got: {:?}",
-            formatted.chars().collect::<Vec<_>>().last());
+            formatted.chars().collect::<Vec<_>>().last()
+        );
 
         // Test struct formatting
         let source = "struct User { name: String, age: u32 }";
@@ -668,9 +712,11 @@ where
         let formatted = result.unwrap();
 
         // Check that there's no trailing newline
-        assert!(!formatted.ends_with('\n'),
+        assert!(
+            !formatted.ends_with('\n'),
             "Formatted struct should not end with newline, but got: {:?}",
-            formatted.chars().collect::<Vec<_>>().last());
+            formatted.chars().collect::<Vec<_>>().last()
+        );
 
         // Test expression formatting
         let source = "let x = 1 + 2;";
@@ -680,9 +726,11 @@ where
         let formatted = result.unwrap();
 
         // Check that there's no trailing newline
-        assert!(!formatted.ends_with('\n'),
+        assert!(
+            !formatted.ends_with('\n'),
             "Formatted expression should not end with newline, but got: {:?}",
-            formatted.chars().collect::<Vec<_>>().last());
+            formatted.chars().collect::<Vec<_>>().last()
+        );
     }
 
     #[test]
@@ -699,15 +747,30 @@ comment here */println!("result: {}",y);}"#;
         let formatted = result.unwrap();
 
         // prettyplease strips comments (expected behavior for code formatting)
-        assert!(!formatted.contains("// Single line comment"), "Comments should be stripped by prettyplease");
-        assert!(!formatted.contains("/* Block comment */"), "Block comments should be stripped by prettyplease");
+        assert!(
+            !formatted.contains("// Single line comment"),
+            "Comments should be stripped by prettyplease"
+        );
+        assert!(
+            !formatted.contains("/* Block comment */"),
+            "Block comments should be stripped by prettyplease"
+        );
 
         // Code should be properly formatted
-        assert!(formatted.contains("let x = 42"), "Variable assignment should be spaced");
-        assert!(formatted.contains("let y = x * 2"), "Arithmetic should be spaced");
+        assert!(
+            formatted.contains("let x = 42"),
+            "Variable assignment should be spaced"
+        );
+        assert!(
+            formatted.contains("let y = x * 2"),
+            "Arithmetic should be spaced"
+        );
 
         // String formatting should be preserved
-        assert!(formatted.contains("println!(\"result: {}\", y)"), "Print statement should be formatted correctly");
+        assert!(
+            formatted.contains("println!(\"result: {}\", y)"),
+            "Print statement should be formatted correctly"
+        );
     }
 
     #[test]
@@ -723,24 +786,41 @@ comment here */println!("result: {}",y);}"#;
 
         // Generic parameters should have proper spacing
         if formatted.contains("<'a, T: 'a + Clone + Debug>") {
-            assert!(formatted.contains("'a, T: 'a + Clone + Debug"),
-                "Generic parameters should have proper spacing");
+            assert!(
+                formatted.contains("'a, T: 'a + Clone + Debug"),
+                "Generic parameters should have proper spacing"
+            );
         }
 
         // Function parameters should be spaced correctly
         if formatted.contains("input: &'a T") {
-            assert!(formatted.contains("input: &'a T"), "Parameters should have proper spacing");
-            assert!(formatted.contains("other: &'a str"), "All parameters should be consistently spaced");
+            assert!(
+                formatted.contains("input: &'a T"),
+                "Parameters should have proper spacing"
+            );
+            assert!(
+                formatted.contains("other: &'a str"),
+                "All parameters should be consistently spaced"
+            );
         }
 
         // Where clauses should be formatted properly
         if formatted.contains("where") {
-            assert!(formatted.contains("T: Send + Sync"), "Where clause bounds should be spaced");
+            assert!(
+                formatted.contains("T: Send + Sync"),
+                "Where clause bounds should be spaced"
+            );
         }
 
         // Lifetimes should not have incorrect spacing
-        assert!(!formatted.contains("& 'a T"), "Lifetime should not have space after &");
-        assert!(!formatted.contains("'a +Clone"), "Should have space around + in bounds");
+        assert!(
+            !formatted.contains("& 'a T"),
+            "Lifetime should not have space after &"
+        );
+        assert!(
+            !formatted.contains("'a +Clone"),
+            "Should have space around + in bounds"
+        );
     }
 
     #[test]
@@ -754,9 +834,11 @@ comment here */println!("result: {}",y);}"#;
         assert!(empty_result.is_ok());
 
         let empty_formatted = empty_result.unwrap();
-        assert!(empty_formatted.contains("fn empty() {}") ||
-                empty_formatted.contains("fn empty()\n{\n}"),
-                "Empty function should be formatted consistently");
+        assert!(
+            empty_formatted.contains("fn empty() {}")
+                || empty_formatted.contains("fn empty()\n{\n}"),
+            "Empty function should be formatted consistently"
+        );
 
         // Test minimal struct
         let struct_source = "struct Empty;";
@@ -765,7 +847,10 @@ comment here */println!("result: {}",y);}"#;
         assert!(struct_result.is_ok());
 
         let struct_formatted = struct_result.unwrap();
-        assert!(struct_formatted.contains("struct Empty;"), "Unit struct should be preserved");
+        assert!(
+            struct_formatted.contains("struct Empty;"),
+            "Unit struct should be preserved"
+        );
 
         // Test single statement function
         let single_source = "fn single(){return 42;}";

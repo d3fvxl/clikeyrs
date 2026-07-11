@@ -3,7 +3,6 @@
 //! Provides centralized state management following the single responsibility
 //! principle and enabling clean state transitions and event handling.
 
-
 use std::time::{Duration, Instant};
 
 /// Application state manager
@@ -221,8 +220,8 @@ impl AppState {
     pub fn active_session_duration(&self) -> Duration {
         if let Some(start) = self.session_start {
             let total_duration = start.elapsed();
-            let pause_duration = self.total_pause_duration +
-                self.pause_start.map_or(Duration::ZERO, |p| p.elapsed());
+            let pause_duration = self.total_pause_duration
+                + self.pause_start.map_or(Duration::ZERO, |p| p.elapsed());
             total_duration.saturating_sub(pause_duration)
         } else {
             Duration::ZERO
@@ -231,7 +230,8 @@ impl AppState {
 
     /// Get the total session duration (including pauses)
     pub fn total_session_duration(&self) -> Duration {
-        self.session_start.map_or(Duration::ZERO, |start| start.elapsed())
+        self.session_start
+            .map_or(Duration::ZERO, |start| start.elapsed())
     }
 
     /// Reset session timing
@@ -420,12 +420,12 @@ mod tests {
         let duration_during_pause = state.active_session_duration();
 
         // Active duration should not increase during pause (allow small timing differences)
-        let diff = if duration_during_pause > duration_before_pause {
-            duration_during_pause - duration_before_pause
-        } else {
-            duration_before_pause - duration_during_pause
-        };
-        assert!(diff < std::time::Duration::from_millis(1), "Duration difference too large: {:?}", diff);
+        let diff = duration_during_pause.abs_diff(duration_before_pause);
+        assert!(
+            diff < std::time::Duration::from_millis(1),
+            "Duration difference too large: {:?}",
+            diff
+        );
 
         // But total duration should continue
         assert!(state.total_session_duration() > duration_during_pause);

@@ -162,7 +162,7 @@ pub struct InteractiveStyles {
 }
 
 /// Accessibility feature flags
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct AccessibilityFeatures {
     /// High contrast mode compatible
     pub high_contrast: bool,
@@ -194,11 +194,7 @@ pub trait ThemeProvider {
 
     /// List available preset theme names
     fn preset_theme_names(&self) -> Vec<&'static str> {
-        vec![
-            "dark",
-            "light",
-            "high_contrast",
-        ]
+        vec!["dark", "light", "high_contrast"]
     }
 }
 
@@ -302,17 +298,6 @@ pub fn combine_styles(styles: &[Style]) -> Style {
 impl Default for Theme {
     fn default() -> Self {
         presets::dark_theme()
-    }
-}
-
-impl Default for AccessibilityFeatures {
-    fn default() -> Self {
-        Self {
-            high_contrast: false,
-            colorblind_friendly: false,
-            reduced_motion: false,
-            screen_reader_friendly: false,
-        }
     }
 }
 

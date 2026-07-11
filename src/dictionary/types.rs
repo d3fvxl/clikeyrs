@@ -574,10 +574,7 @@ mod tests {
             Language::Rust,
         );
 
-        SemanticBlock::new(
-            vec![token],
-            SemanticBlockType::Expression,
-        )
+        SemanticBlock::new(vec![token], SemanticBlockType::Expression)
     }
 
     #[test]
@@ -618,5 +615,280 @@ mod tests {
         assert_eq!(progress.blocks_completed, 0);
         assert_eq!(progress.total_blocks, 2);
         assert_eq!(progress.block_progress_percentage, 0.0);
+    }
+
+    #[test]
+    fn test_session_config_presets() {
+        let beginner = SessionConfig::beginner();
+        assert_eq!(beginner.max_block_size, Some(50));
+        assert_eq!(beginner.target_accuracy, 85.0);
+        assert_eq!(beginner.target_wpm, 20.0);
+
+        let intermediate = SessionConfig::intermediate();
+        assert_eq!(intermediate.max_block_size, Some(100));
+        assert_eq!(intermediate.target_accuracy, 90.0);
+
+        let advanced = SessionConfig::advanced();
+        assert_eq!(advanced.max_block_size, Some(200));
+        assert_eq!(advanced.target_wpm, 40.0);
+    }
+
+    #[test]
+    fn test_session_config_builders() {
+        let config = SessionConfig::default()
+            .with_duration(Duration::from_secs(300))
+            .with_block_limit(10)
+            .with_targets(97.5, 55.0)
+            .with_seed(42);
+
+        assert_eq!(config.max_duration, Some(Duration::from_secs(300)));
+        assert_eq!(config.block_limit, Some(10));
+        assert_eq!(config.target_accuracy, 97.5);
+        assert_eq!(config.target_wpm, 55.0);
+        assert_eq!(config.shuffle_seed, Some(42));
+    }
+
+    #[test]
+    fn test_session_config_to_iterator_config() {
+        let config = SessionConfig {
+            min_block_size: Some(3),
+            max_block_size: Some(80),
+            include_comments: false,
+            include_imports: true,
+            shuffle_blocks: false,
+            repeat_blocks: true,
+            block_limit: Some(7),
+            shuffle_seed: Some(99),
+            ..Default::default()
+        };
+
+        let iter_config = config.to_iterator_config();
+        assert!(!iter_config.shuffle);
+        assert!(iter_config.repeat);
+        assert_eq!(iter_config.max_iterations, Some(7));
+        assert_eq!(iter_config.shuffle_seed, Some(99));
+        assert!(iter_config.prioritize_unseen);
+        assert_eq!(iter_config.filter.min_size, Some(3));
+        assert_eq!(iter_config.filter.max_size, Some(80));
+        assert!(!iter_config.filter.include_comments);
+        assert!(iter_config.filter.include_imports);
+    }
+
+    #[test]
+    fn test_invalid_state_transitions() {
+        let blocks = vec![create_test_block("some_block_content")];
+        let mut session = TrainingSession::new(blocks, SessionConfig::default().with_seed(1));
+
+        // Pause and resume require an active session
+        assert!(session.pause().is_err());
+        assert!(session.resume().is_err());
+
+        // next_block requires an active session
+        assert_eq!(session.next_block(), Err(SessionError::SessionNotActive));
+
+        session.start().unwrap();
+
+        // Starting an already active session is invalid
+        let err = session.start().unwrap_err();
+        assert!(matches!(
+            err,
+            SessionError::InvalidStateTransition {
+                from: SessionState::Active,
+                to: SessionState::Active,
+            }
+        ));
+    }
+
+    #[test]
+    fn test_start_from_paused_resumes() {
+        let blocks = vec![create_test_block("some_block_content")];
+        let mut session = TrainingSession::new(blocks, SessionConfig::default().with_seed(1));
+
+        session.start().unwrap();
+        session.pause().unwrap();
+        assert_eq!(session.state(), SessionState::Paused);
+
+        // start() on a paused session should resume it
+        session.start().unwrap();
+        assert_eq!(session.state(), SessionState::Active);
+    }
+
+    #[test]
+    fn test_record_without_current_block() {
+        let blocks = vec![create_test_block("some_block_content")];
+        let mut session = TrainingSession::new(blocks, SessionConfig::default().with_seed(1));
+
+        let stats = Statistics::new(10, 0, Duration::from_secs(60), 10);
+        assert_eq!(
+            session.record_block_result(stats),
+            Err(SessionError::NoCurrentBlock)
+        );
+    }
+
+    #[test]
+    fn test_full_session_flow_with_fixed_seed() {
+        let blocks = vec![
+            create_test_block("let alpha = 1;"),
+            create_test_block("let beta = 2;"),
+            create_test_block("let gamma = 3;"),
+        ];
+        let config = SessionConfig::default()
+            .with_seed(42)
+            .with_targets(90.0, 0.0);
+        let mut session = TrainingSession::new(blocks, config.clone());
+
+        assert_eq!(session.elapsed_time(), Duration::from_secs(0));
+
+        session.start().unwrap();
+        assert!(session.current_block().is_some());
+        assert!(session.should_continue());
+
+        // Good: 96.7% accuracy at 30 WPM
+        session
+            .record_block_result(Statistics::new(150, 5, Duration::from_secs(60), 155))
+            .unwrap();
+
+        assert!(session.next_block().unwrap().is_some());
+        // Excellent: 99% accuracy at 40 WPM
+        session
+            .record_block_result(Statistics::new(200, 2, Duration::from_secs(60), 210))
+            .unwrap();
+
+        assert!(session.next_block().unwrap().is_some());
+        // Perfect: 100% accuracy at 50 WPM
+        session
+            .record_block_result(Statistics::new(250, 0, Duration::from_secs(60), 250))
+            .unwrap();
+
+        // All blocks consumed
+        assert!(session.next_block().unwrap().is_none());
+
+        let progress = session.progress();
+        assert_eq!(progress.blocks_completed, 3);
+        assert_eq!(progress.total_blocks, 3);
+        assert_eq!(progress.block_progress_percentage, 100.0);
+
+        let summary = session.complete();
+        assert_eq!(session.state(), SessionState::Completed);
+        assert_eq!(summary.state, SessionState::Completed);
+        assert_eq!(summary.total_blocks_attempted, 3);
+        assert_eq!(summary.average_result, TrainingResult::Excellent);
+        assert_eq!(summary.success_rate(), 100.0);
+
+        let overall = summary.overall_stats.as_ref().unwrap();
+        assert_eq!(overall.total_characters, 600);
+        assert_eq!(overall.errors, 7);
+        assert_eq!(overall.raw_keystrokes, 615);
+
+        // Aggregated accuracy is 98.8%, above the 90% target (target WPM is 0)
+        assert!(summary.is_successful(&config));
+    }
+
+    #[test]
+    fn test_stop_without_results_produces_empty_summary() {
+        let blocks = vec![create_test_block("some_block_content")];
+        let mut session = TrainingSession::new(blocks, SessionConfig::default().with_seed(1));
+
+        let summary = session.stop();
+        assert_eq!(summary.state, SessionState::Stopped);
+        assert_eq!(summary.total_blocks_attempted, 0);
+        assert!(summary.overall_stats.is_none());
+        assert!(summary.block_results.is_empty());
+        assert_eq!(summary.average_result, TrainingResult::Poor);
+
+        // No stats means the session cannot be successful
+        assert!(!summary.is_successful(&SessionConfig::default()));
+        assert_eq!(summary.success_rate(), 0.0);
+    }
+
+    #[test]
+    fn test_should_continue_respects_block_limit() {
+        let blocks = vec![
+            create_test_block("first_block_content"),
+            create_test_block("second_block_content"),
+        ];
+        let config = SessionConfig::default().with_seed(3).with_block_limit(1);
+        let mut session = TrainingSession::new(blocks, config);
+
+        assert!(!session.should_continue()); // Not started yet
+
+        session.start().unwrap();
+        assert!(session.should_continue());
+
+        session
+            .record_block_result(Statistics::new(20, 0, Duration::from_secs(60), 20))
+            .unwrap();
+        assert!(!session.should_continue());
+
+        // Progress caps total blocks at the configured limit
+        let progress = session.progress();
+        assert_eq!(progress.total_blocks, 1);
+        assert_eq!(progress.blocks_completed, 1);
+    }
+
+    #[test]
+    fn test_zero_duration_limit_stops_session() {
+        let blocks = vec![create_test_block("some_block_content")];
+        let config = SessionConfig::default()
+            .with_seed(5)
+            .with_duration(Duration::from_secs(0));
+        let mut session = TrainingSession::new(blocks, config);
+
+        session.start().unwrap();
+
+        // Time limit is already reached, so no block is served
+        assert!(session.next_block().unwrap().is_none());
+        assert!(!session.should_continue());
+
+        let progress = session.progress();
+        assert_eq!(progress.time_progress_percentage, 100.0);
+    }
+
+    #[test]
+    fn test_poor_results_drag_down_summary() {
+        let blocks = vec![create_test_block("some_block_content")];
+        let mut session = TrainingSession::new(blocks, SessionConfig::default().with_seed(7));
+
+        session.start().unwrap();
+        // Poor: 20% accuracy at 2 WPM
+        session
+            .record_block_result(Statistics::new(10, 8, Duration::from_secs(60), 20))
+            .unwrap();
+
+        let summary = session.stop();
+        assert_eq!(summary.state, SessionState::Stopped);
+        assert_eq!(summary.average_result, TrainingResult::Poor);
+        assert_eq!(summary.success_rate(), 0.0);
+    }
+
+    #[test]
+    fn test_session_config_accessor() {
+        let blocks = vec![create_test_block("some_block_content")];
+        let config = SessionConfig::default().with_seed(11).with_block_limit(4);
+        let session = TrainingSession::new(blocks, config);
+
+        assert_eq!(session.config().block_limit, Some(4));
+        assert_eq!(session.config().shuffle_seed, Some(11));
+    }
+
+    #[test]
+    fn test_session_error_display() {
+        let transition = SessionError::InvalidStateTransition {
+            from: SessionState::NotStarted,
+            to: SessionState::Paused,
+        };
+        assert!(transition.to_string().contains("Invalid state transition"));
+
+        assert_eq!(
+            SessionError::SessionNotActive.to_string(),
+            "Session is not currently active"
+        );
+        assert_eq!(
+            SessionError::NoCurrentBlock.to_string(),
+            "No current block available"
+        );
+        assert!(SessionError::InvalidConfiguration("bad".to_string())
+            .to_string()
+            .contains("bad"));
     }
 }

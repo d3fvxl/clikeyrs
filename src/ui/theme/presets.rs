@@ -3,10 +3,7 @@
 //! Provides essential pre-built themes focusing on dark, light, and
 //! high contrast variants for optimal readability and accessibility.
 
-use super::{
-    colors::colors,
-    *,
-};
+use super::{colors::colors, *};
 use ratatui::style::{Color, Modifier, Style};
 
 /// Create the default dark theme
@@ -57,15 +54,23 @@ pub fn dark_theme() -> Theme {
         },
         components: ComponentStyles {
             progress_bar: ProgressBarStyles {
-                filled: Style::default().fg(colors::CYAN_400).add_modifier(Modifier::BOLD),
+                filled: Style::default()
+                    .fg(colors::CYAN_400)
+                    .add_modifier(Modifier::BOLD),
                 empty: Style::default().fg(colors::GRAY_800),
                 border: Style::default().fg(colors::GRAY_600),
             },
             stats_panel: StatsPanelStyles {
                 labels: Style::default().fg(colors::GRAY_300),
-                values: Style::default().fg(colors::WHITE).add_modifier(Modifier::BOLD),
-                good_values: Style::default().fg(colors::GREEN_400).add_modifier(Modifier::BOLD),
-                poor_values: Style::default().fg(colors::RED_400).add_modifier(Modifier::BOLD),
+                values: Style::default()
+                    .fg(colors::WHITE)
+                    .add_modifier(Modifier::BOLD),
+                good_values: Style::default()
+                    .fg(colors::GREEN_400)
+                    .add_modifier(Modifier::BOLD),
+                poor_values: Style::default()
+                    .fg(colors::RED_400)
+                    .add_modifier(Modifier::BOLD),
             },
             borders: BorderStyles {
                 default: Style::default().fg(colors::GRAY_600),
@@ -76,7 +81,9 @@ pub fn dark_theme() -> Theme {
             interactive: InteractiveStyles {
                 normal: Style::default().fg(colors::WHITE),
                 hover: Style::default().fg(colors::BLUE_300),
-                active: Style::default().fg(colors::BLUE_400).add_modifier(Modifier::BOLD),
+                active: Style::default()
+                    .fg(colors::BLUE_400)
+                    .add_modifier(Modifier::BOLD),
                 disabled: Style::default().fg(colors::GRAY_600),
             },
         },
@@ -184,15 +191,23 @@ pub fn light_theme() -> Theme {
         },
         components: ComponentStyles {
             progress_bar: ProgressBarStyles {
-                filled: Style::default().fg(colors::BLUE_600).add_modifier(Modifier::BOLD),
+                filled: Style::default()
+                    .fg(colors::BLUE_600)
+                    .add_modifier(Modifier::BOLD),
                 empty: Style::default().fg(colors::GRAY_200),
                 border: Style::default().fg(colors::GRAY_400),
             },
             stats_panel: StatsPanelStyles {
                 labels: Style::default().fg(colors::GRAY_600),
-                values: Style::default().fg(colors::GRAY_900).add_modifier(Modifier::BOLD),
-                good_values: Style::default().fg(colors::GREEN_700).add_modifier(Modifier::BOLD),
-                poor_values: Style::default().fg(colors::RED_700).add_modifier(Modifier::BOLD),
+                values: Style::default()
+                    .fg(colors::GRAY_900)
+                    .add_modifier(Modifier::BOLD),
+                good_values: Style::default()
+                    .fg(colors::GREEN_700)
+                    .add_modifier(Modifier::BOLD),
+                poor_values: Style::default()
+                    .fg(colors::RED_700)
+                    .add_modifier(Modifier::BOLD),
             },
             borders: BorderStyles {
                 default: Style::default().fg(colors::GRAY_300),
@@ -203,14 +218,14 @@ pub fn light_theme() -> Theme {
             interactive: InteractiveStyles {
                 normal: Style::default().fg(colors::GRAY_900),
                 hover: Style::default().fg(colors::BLUE_600),
-                active: Style::default().fg(colors::BLUE_700).add_modifier(Modifier::BOLD),
+                active: Style::default()
+                    .fg(colors::BLUE_700)
+                    .add_modifier(Modifier::BOLD),
                 disabled: Style::default().fg(colors::GRAY_400),
             },
         },
     }
 }
-
-
 
 /// Create high contrast theme for accessibility
 pub fn high_contrast_theme() -> Theme {
@@ -230,7 +245,9 @@ pub fn high_contrast_theme() -> Theme {
         },
         colors: ColorPalette::default().high_contrast(),
         typography: Typography {
-            default: Style::default().fg(colors::WHITE).add_modifier(Modifier::BOLD),
+            default: Style::default()
+                .fg(colors::WHITE)
+                .add_modifier(Modifier::BOLD),
             headings: HeadingStyles {
                 title: Style::default()
                     .fg(colors::WHITE)
@@ -243,7 +260,9 @@ pub fn high_contrast_theme() -> Theme {
                     .add_modifier(Modifier::BOLD),
             },
             code: CodeStyles {
-                normal: Style::default().fg(colors::WHITE).add_modifier(Modifier::BOLD),
+                normal: Style::default()
+                    .fg(colors::WHITE)
+                    .add_modifier(Modifier::BOLD),
                 correct: Style::default()
                     .fg(colors::GREEN_300)
                     .add_modifier(Modifier::BOLD),
@@ -255,17 +274,23 @@ pub fn high_contrast_theme() -> Theme {
                     .fg(colors::BLACK)
                     .bg(colors::YELLOW_300)
                     .add_modifier(Modifier::BOLD | Modifier::REVERSED | Modifier::UNDERLINED),
-                pending: Style::default().fg(colors::GRAY_400).add_modifier(Modifier::BOLD),
+                pending: Style::default()
+                    .fg(colors::GRAY_400)
+                    .add_modifier(Modifier::BOLD),
             },
             special: SpecialTextStyles {
                 success: Style::default()
                     .fg(colors::GREEN_300)
                     .add_modifier(Modifier::BOLD),
-                error: Style::default().fg(colors::RED_300).add_modifier(Modifier::BOLD),
+                error: Style::default()
+                    .fg(colors::RED_300)
+                    .add_modifier(Modifier::BOLD),
                 warning: Style::default()
                     .fg(colors::YELLOW_300)
                     .add_modifier(Modifier::BOLD),
-                info: Style::default().fg(colors::BLUE_300).add_modifier(Modifier::BOLD),
+                info: Style::default()
+                    .fg(colors::BLUE_300)
+                    .add_modifier(Modifier::BOLD),
                 subtle: Style::default().fg(colors::GRAY_400),
                 highlight: Style::default()
                     .fg(colors::YELLOW_200)
@@ -281,7 +306,9 @@ pub fn high_contrast_theme() -> Theme {
                 border: Style::default().fg(colors::WHITE),
             },
             stats_panel: StatsPanelStyles {
-                labels: Style::default().fg(colors::WHITE).add_modifier(Modifier::BOLD),
+                labels: Style::default()
+                    .fg(colors::WHITE)
+                    .add_modifier(Modifier::BOLD),
                 values: Style::default()
                     .fg(colors::WHITE)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
@@ -305,7 +332,9 @@ pub fn high_contrast_theme() -> Theme {
                     .add_modifier(Modifier::BOLD),
             },
             interactive: InteractiveStyles {
-                normal: Style::default().fg(colors::WHITE).add_modifier(Modifier::BOLD),
+                normal: Style::default()
+                    .fg(colors::WHITE)
+                    .add_modifier(Modifier::BOLD),
                 hover: Style::default()
                     .fg(colors::BLUE_200)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
@@ -329,11 +358,7 @@ pub fn all_presets() -> Vec<(&'static str, Theme)> {
 
 /// Get preset theme names
 pub fn preset_names() -> Vec<&'static str> {
-    vec![
-        "dark",
-        "light",
-        "high_contrast",
-    ]
+    vec!["dark", "light", "high_contrast"]
 }
 
 /// Get a preset theme by name
@@ -383,6 +408,4 @@ mod tests {
         assert!(high_contrast.metadata.accessibility.high_contrast);
         assert!(high_contrast.metadata.accessibility.colorblind_friendly);
     }
-
-
 }

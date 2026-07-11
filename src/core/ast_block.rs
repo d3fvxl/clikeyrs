@@ -215,7 +215,10 @@ mod tests {
             "Simple addition function".to_string(),
         );
 
-        assert_eq!(block.description, Some("Simple addition function".to_string()));
+        assert_eq!(
+            block.description,
+            Some("Simple addition function".to_string())
+        );
         assert_eq!(block.line_count(), 3);
     }
 
@@ -235,8 +238,14 @@ mod tests {
 
     #[test]
     fn test_block_type_display() {
-        assert_eq!(AstBlockType::FunctionSignature.to_string(), "Function Signature");
-        assert_eq!(AstBlockType::CompleteFunction.to_string(), "Complete Function");
+        assert_eq!(
+            AstBlockType::FunctionSignature.to_string(),
+            "Function Signature"
+        );
+        assert_eq!(
+            AstBlockType::CompleteFunction.to_string(),
+            "Complete Function"
+        );
         assert_eq!(AstBlockType::ImplBlock.to_string(), "Implementation Block");
     }
 }

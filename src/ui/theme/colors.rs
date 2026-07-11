@@ -130,6 +130,7 @@ pub struct AccentColors {
 }
 
 /// Predefined color constants for easy reference
+#[allow(clippy::module_inception)]
 pub mod colors {
     use super::Color;
 
@@ -328,8 +329,14 @@ impl ColorPalette {
                 luminance > 0.5
             }
             // Assume ANSI colors based on common conventions
-            Color::White | Color::LightRed | Color::LightGreen | Color::LightYellow
-            | Color::LightBlue | Color::LightMagenta | Color::LightCyan | Color::Gray => true,
+            Color::White
+            | Color::LightRed
+            | Color::LightGreen
+            | Color::LightYellow
+            | Color::LightBlue
+            | Color::LightMagenta
+            | Color::LightCyan
+            | Color::Gray => true,
             _ => false,
         }
     }

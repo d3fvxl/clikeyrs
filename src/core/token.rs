@@ -183,14 +183,9 @@ pub enum SemanticBlockType {
     ModuleItems,
 }
 
-
-
 impl SemanticBlock {
     /// Create a new semantic block
-    pub fn new(
-        tokens: Vec<Token>,
-        block_type: SemanticBlockType,
-    ) -> Self {
+    pub fn new(tokens: Vec<Token>, block_type: SemanticBlockType) -> Self {
         let start_line = tokens.first().map(|t| t.line_number).unwrap_or(0);
         let end_line = tokens.last().map(|t| t.line_number).unwrap_or(0);
 
@@ -268,8 +263,6 @@ impl SemanticBlock {
             .join("")
     }
 
-
-
     /// Split this block into smaller chunks if it's too long
     pub fn split_into_chunks(&self, max_size: usize) -> Vec<SemanticBlock> {
         if self.char_count() <= max_size {
@@ -302,10 +295,7 @@ impl SemanticBlock {
 
         // Add remaining tokens as final chunk
         if !current_tokens.is_empty() {
-            let chunk = SemanticBlock::new(
-                current_tokens,
-                SemanticBlockType::Expression,
-            );
+            let chunk = SemanticBlock::new(current_tokens, SemanticBlockType::Expression);
             chunks.push(chunk);
         }
 
@@ -336,5 +326,261 @@ impl fmt::Display for SemanticBlockType {
             SemanticBlockType::ModuleItems => "Module Items",
         };
         write!(f, "{}", name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_token(content: &str, line: usize, column: usize) -> Token {
+        Token::new(
+            content.to_string(),
+            TokenType::Identifier,
+            line,
+            column,
+            Language::Rust,
+        )
+    }
+
+    #[test]
+    fn test_token_type_display() {
+        let cases = [
+            (TokenType::Function, "Function"),
+            (TokenType::Type, "Type"),
+            (TokenType::Declaration, "Declaration"),
+            (TokenType::Control, "Control"),
+            (TokenType::Import, "Import"),
+            (TokenType::Attribute, "Attribute"),
+            (TokenType::Comment, "Comment"),
+            (TokenType::Literal, "Literal"),
+            (TokenType::Keyword, "Keyword"),
+            (TokenType::Operator, "Operator"),
+            (TokenType::Identifier, "Identifier"),
+        ];
+
+        for (token_type, expected) in cases {
+            assert_eq!(token_type.to_string(), expected);
+        }
+    }
+
+    #[test]
+    fn test_token_new() {
+        let token = Token::new(
+            "fn main".to_string(),
+            TokenType::Function,
+            3,
+            4,
+            Language::Rust,
+        );
+
+        assert_eq!(token.content, "fn main");
+        assert_eq!(token.token_type, TokenType::Function);
+        assert_eq!(token.line_number, 3);
+        assert_eq!(token.column, 4);
+        assert_eq!(token.language, Language::Rust);
+        assert_eq!(token.description, None);
+    }
+
+    #[test]
+    fn test_token_with_description() {
+        let token = Token::with_description(
+            "let x = 1;".to_string(),
+            TokenType::Declaration,
+            1,
+            0,
+            Language::Rust,
+            "variable binding".to_string(),
+        );
+
+        assert_eq!(token.description, Some("variable binding".to_string()));
+        assert_eq!(token.display_text(), "let x = 1; /* variable binding */");
+    }
+
+    #[test]
+    fn test_token_len_and_is_empty() {
+        let token = make_token("hello", 1, 0);
+        assert_eq!(token.len(), 5);
+        assert!(!token.is_empty());
+
+        let empty = make_token("", 1, 0);
+        assert_eq!(empty.len(), 0);
+        assert!(empty.is_empty());
+    }
+
+    #[test]
+    fn test_token_display_text_without_description() {
+        let token = make_token("value", 1, 0);
+        assert_eq!(token.display_text(), "value");
+    }
+
+    #[test]
+    fn test_semantic_block_new() {
+        let tokens = vec![make_token("fn foo()", 2, 0), make_token(" {}", 4, 8)];
+        let block = SemanticBlock::new(tokens, SemanticBlockType::FunctionDefinition);
+
+        assert_eq!(block.block_type, SemanticBlockType::FunctionDefinition);
+        assert_eq!(block.start_line, 2);
+        assert_eq!(block.end_line, 4);
+        assert_eq!(block.description, None);
+    }
+
+    #[test]
+    fn test_semantic_block_new_empty_tokens() {
+        let block = SemanticBlock::new(Vec::new(), SemanticBlockType::Expression);
+        assert_eq!(block.start_line, 0);
+        assert_eq!(block.end_line, 0);
+        assert_eq!(block.char_count(), 0);
+        assert_eq!(block.text_content(), "");
+    }
+
+    #[test]
+    fn test_semantic_block_with_description() {
+        let tokens = vec![make_token("struct Foo;", 1, 0)];
+        let block = SemanticBlock::with_description(
+            tokens,
+            SemanticBlockType::TypeDefinition,
+            "unit struct".to_string(),
+        );
+
+        assert_eq!(block.description, Some("unit struct".to_string()));
+        assert_eq!(block.block_type, SemanticBlockType::TypeDefinition);
+    }
+
+    #[test]
+    fn test_semantic_block_with_original_text_creates_token_when_empty() {
+        let block = SemanticBlock::with_original_text(
+            Vec::new(),
+            SemanticBlockType::Expression,
+            "let x = 1;".to_string(),
+        );
+
+        assert_eq!(block.tokens.len(), 1);
+        assert_eq!(block.tokens[0].content, "let x = 1;");
+        assert_eq!(block.tokens[0].token_type, TokenType::Identifier);
+        assert_eq!(block.start_line, 1);
+        assert_eq!(block.end_line, 1);
+    }
+
+    #[test]
+    fn test_semantic_block_with_original_text_keeps_existing_tokens() {
+        let tokens = vec![make_token("existing", 5, 0)];
+        let block = SemanticBlock::with_original_text(
+            tokens,
+            SemanticBlockType::Expression,
+            "ignored".to_string(),
+        );
+
+        assert_eq!(block.tokens.len(), 1);
+        assert_eq!(block.tokens[0].content, "existing");
+        assert_eq!(block.start_line, 5);
+        assert_eq!(block.end_line, 5);
+    }
+
+    #[test]
+    fn test_semantic_block_with_original_text_empty_everything() {
+        let block = SemanticBlock::with_original_text(
+            Vec::new(),
+            SemanticBlockType::Expression,
+            String::new(),
+        );
+
+        assert!(block.tokens.is_empty());
+        assert_eq!(block.start_line, 1);
+        assert_eq!(block.end_line, 1);
+    }
+
+    #[test]
+    fn test_semantic_block_char_count_and_text_content() {
+        let tokens = vec![make_token("let ", 1, 0), make_token("x", 1, 4)];
+        let block = SemanticBlock::new(tokens, SemanticBlockType::DeclarationGroup);
+
+        assert_eq!(block.char_count(), 5);
+        assert_eq!(block.text_content(), "let x");
+    }
+
+    #[test]
+    fn test_semantic_block_display_content_with_descriptions() {
+        let tokens = vec![
+            make_token("x", 1, 0),
+            Token::with_description(
+                "y".to_string(),
+                TokenType::Identifier,
+                1,
+                1,
+                Language::Rust,
+                "second".to_string(),
+            ),
+        ];
+        let block = SemanticBlock::new(tokens, SemanticBlockType::Expression);
+
+        assert_eq!(block.display_content(), "xy /* second */");
+    }
+
+    #[test]
+    fn test_split_into_chunks_no_split_needed() {
+        let tokens = vec![make_token("short", 1, 0)];
+        let block = SemanticBlock::new(tokens, SemanticBlockType::Expression);
+
+        let chunks = block.split_into_chunks(100);
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0], block);
+    }
+
+    #[test]
+    fn test_split_into_chunks_splits_large_block() {
+        let tokens = vec![
+            make_token("aaaa", 1, 0),
+            make_token("bbbb", 1, 4),
+            make_token("cccc", 1, 8),
+        ];
+        let block = SemanticBlock::new(tokens, SemanticBlockType::FunctionDefinition);
+
+        let chunks = block.split_into_chunks(8);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].text_content(), "aaaabbbb");
+        assert_eq!(chunks[1].text_content(), "cccc");
+        for chunk in &chunks {
+            assert_eq!(chunk.block_type, SemanticBlockType::Expression);
+        }
+    }
+
+    #[test]
+    fn test_split_into_chunks_oversized_single_token() {
+        let tokens = vec![make_token("0123456789", 1, 0), make_token("ab", 1, 10)];
+        let block = SemanticBlock::new(tokens, SemanticBlockType::Expression);
+
+        let chunks = block.split_into_chunks(4);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[0].text_content(), "0123456789");
+        assert_eq!(chunks[1].text_content(), "ab");
+    }
+
+    #[test]
+    fn test_semantic_block_type_display() {
+        let cases = [
+            (SemanticBlockType::FunctionDefinition, "Function Definition"),
+            (SemanticBlockType::TypeDefinition, "Type Definition"),
+            (SemanticBlockType::ImportGroup, "Import Group"),
+            (SemanticBlockType::DeclarationGroup, "Declaration Group"),
+            (SemanticBlockType::ControlFlow, "Control Flow"),
+            (SemanticBlockType::CommentBlock, "Comment Block"),
+            (SemanticBlockType::Expression, "Expression"),
+            (SemanticBlockType::Module, "Module"),
+            (SemanticBlockType::FunctionSignature, "Function Signature"),
+            (SemanticBlockType::FunctionBody, "Function Body"),
+            (SemanticBlockType::CompleteFunction, "Complete Function"),
+            (SemanticBlockType::ImplBlock, "Implementation Block"),
+            (SemanticBlockType::MethodDefinition, "Method Definition"),
+            (SemanticBlockType::StructFields, "Struct Fields"),
+            (SemanticBlockType::EnumVariants, "Enum Variants"),
+            (SemanticBlockType::MatchArms, "Match Arms"),
+            (SemanticBlockType::GenericConstraints, "Generic Constraints"),
+            (SemanticBlockType::ModuleItems, "Module Items"),
+        ];
+
+        for (block_type, expected) in cases {
+            assert_eq!(block_type.to_string(), expected);
+        }
     }
 }

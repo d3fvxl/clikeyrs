@@ -10,10 +10,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Margin, Rect},
     style::Style,
     text::{Line, Span},
-    widgets::{
-        block::Title,
-        Block, Borders, Clear, Paragraph, Widget as RatatuiWidget,
-    },
+    widgets::{Block, Borders, Clear, Paragraph, Widget as RatatuiWidget},
 };
 
 // Constants for layout calculations
@@ -22,13 +19,10 @@ const STATUS_BAR_HEIGHT: u16 = 3;
 const MIN_CONTENT_WIDTH: u16 = 20;
 const MIN_CONTENT_HEIGHT: u16 = 5;
 
-
-
-
 pub mod code_display;
+pub mod message_box;
 pub mod progress_indicator;
 pub mod stats_panel;
-pub mod message_box;
 
 pub use code_display::CodeDisplayWidget;
 pub use message_box::MessageBoxWidget;
@@ -105,7 +99,7 @@ impl Widget for ContainerWidget {
             return;
         }
 
-        let area = area.inner(&self.margin);
+        let area = area.inner(self.margin);
         let chunks = Layout::default()
             .direction(self.direction)
             .constraints(self.constraints.clone())
@@ -427,11 +421,7 @@ impl Widget for HelpWidget {
         }
 
         let sections_height = self.sections.len() as u16 * 2; // Title + items
-        let items_height: u16 = self
-            .sections
-            .iter()
-            .map(|s| s.items.len() as u16)
-            .sum();
+        let items_height: u16 = self.sections.iter().map(|s| s.items.len() as u16).sum();
         let total_height = sections_height + items_height + 2; // Borders
 
         let help_area = if area.height > total_height {
@@ -441,7 +431,7 @@ impl Widget for HelpWidget {
         };
 
         let block = Block::default()
-            .title(Title::from("Help").alignment(Alignment::Center))
+            .title(Line::from("Help").alignment(Alignment::Center))
             .borders(Borders::ALL)
             .border_style(theme.components.borders.focused);
 
@@ -594,13 +584,17 @@ pub fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
 }
 
 /// Create a styled block with the given border state
-pub fn create_block<'a>(title: Option<&'a str>, border_state: BorderState, theme: &'a Theme) -> Block<'a> {
+pub fn create_block<'a>(
+    title: Option<&'a str>,
+    border_state: BorderState,
+    theme: &'a Theme,
+) -> Block<'a> {
     let mut block = Block::default()
         .borders(Borders::ALL)
         .border_style(theme.border_style(border_state));
 
     if let Some(title_text) = title {
-        block = block.title(Title::from(title_text).alignment(Alignment::Center));
+        block = block.title(Line::from(title_text).alignment(Alignment::Center));
     }
 
     block
@@ -610,6 +604,33 @@ pub fn create_block<'a>(title: Option<&'a str>, border_state: BorderState, theme
 mod tests {
     use super::*;
     use crate::ui::theme::Theme;
+
+    /// Collect the symbols of a buffer row into a plain string
+    fn buffer_row(buf: &Buffer, y: u16) -> String {
+        let area = buf.area;
+        (area.x..area.x + area.width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
+    }
+
+    /// Check whether the buffer contains the given text on any row
+    fn buffer_contains(buf: &Buffer, needle: &str) -> bool {
+        let area = buf.area;
+        (area.y..area.y + area.height).any(|y| buffer_row(buf, y).contains(needle))
+    }
+
+    /// Minimal widget used to exercise container layout and trait defaults
+    struct MarkerWidget {
+        marker: char,
+    }
+
+    impl Widget for MarkerWidget {
+        fn render(&mut self, area: Rect, buf: &mut Buffer, _theme: &Theme) {
+            if area.width > 0 && area.height > 0 {
+                buf.get_mut(area.x, area.y).set_char(self.marker);
+            }
+        }
+    }
 
     #[test]
     fn test_title_bar_creation() {
@@ -678,7 +699,12 @@ mod tests {
 
     #[test]
     fn test_centered_rect_edge_cases() {
-        let small_area = Rect { x: 0, y: 0, width: 1, height: 1 };
+        let small_area = Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
 
         // Test with extreme percentages
         let result1 = centered_rect(0, 0, small_area);
@@ -694,5 +720,208 @@ mod tests {
         assert_eq!(container.direction, Direction::Vertical);
         assert_eq!(container.children.len(), 0);
         assert_eq!(container.constraints.len(), 0);
+    }
+
+    #[test]
+    fn test_widget_trait_defaults() {
+        let mut widget = MarkerWidget { marker: 'X' };
+        assert_eq!(widget.min_size(), (MIN_CONTENT_WIDTH, MIN_CONTENT_HEIGHT));
+
+        let available = Rect::new(0, 0, 42, 17);
+        assert_eq!(widget.preferred_size(available), (42, 17));
+
+        let event = crossterm::event::Event::Resize(80, 24);
+        assert!(!widget.handle_event(&event));
+
+        // Default update is a no-op and must not panic
+        widget.update();
+    }
+
+    #[test]
+    fn test_container_render_empty_is_noop() {
+        let theme = Theme::default();
+        let mut container = ContainerWidget::new(Direction::Vertical);
+        let area = Rect::new(0, 0, 10, 4);
+        let mut buf = Buffer::empty(area);
+
+        container.render(area, &mut buf, &theme);
+        assert_eq!(buffer_row(&buf, 0), " ".repeat(10));
+    }
+
+    #[test]
+    fn test_container_render_children() {
+        let theme = Theme::default();
+        let mut container = ContainerWidget::new(Direction::Vertical)
+            .add_child(
+                Box::new(MarkerWidget { marker: 'A' }),
+                Constraint::Length(1),
+            )
+            .add_child(
+                Box::new(MarkerWidget { marker: 'B' }),
+                Constraint::Length(1),
+            )
+            .margin(Margin {
+                vertical: 1,
+                horizontal: 1,
+            });
+
+        let area = Rect::new(0, 0, 10, 6);
+        let mut buf = Buffer::empty(area);
+        container.render(area, &mut buf, &theme);
+
+        // Children render inside the margin, stacked vertically
+        assert_eq!(buf[(1, 1)].symbol(), "A");
+        assert_eq!(buf[(1, 2)].symbol(), "B");
+    }
+
+    #[test]
+    fn test_title_bar_render_centered_with_icon_and_subtitle() {
+        let theme = Theme::default();
+        let mut title_bar = TitleBarWidget::new("Trainer").subtitle("Session");
+
+        let area = Rect::new(0, 0, 40, 2);
+        let mut buf = Buffer::empty(area);
+        title_bar.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Trainer"));
+        assert!(buffer_contains(&buf, "- Session"));
+    }
+
+    #[test]
+    fn test_title_bar_render_left_without_icon() {
+        let theme = Theme::default();
+        let mut title_bar = TitleBarWidget::new("Plain").show_icon(false).center(false);
+
+        let area = Rect::new(0, 0, 20, 2);
+        let mut buf = Buffer::empty(area);
+        title_bar.render(area, &mut buf, &theme);
+
+        assert!(buffer_row(&buf, 0).starts_with("Plain"));
+    }
+
+    #[test]
+    fn test_title_bar_min_size() {
+        let with_extras = TitleBarWidget::new("Very Long Application Title").subtitle("Subtitle");
+        let (width, height) = with_extras.min_size();
+        assert!(width > MIN_CONTENT_WIDTH);
+        assert_eq!(height, TITLE_BAR_HEIGHT);
+
+        let short = TitleBarWidget::new("Hi").show_icon(false);
+        assert_eq!(short.min_size(), (MIN_CONTENT_WIDTH, TITLE_BAR_HEIGHT));
+    }
+
+    #[test]
+    fn test_status_bar_render_all_sections() {
+        let theme = Theme::default();
+        let mut status_bar = StatusBarWidget::default()
+            .add_left(StatusItem::new("Time", "01:30"))
+            .add_center(StatusItem::new("Progress", "50%"))
+            .add_right(StatusItem::new("WPM", "45").style(StatusItemType::Warning));
+
+        let area = Rect::new(0, 0, 60, 2);
+        let mut buf = Buffer::empty(area);
+        status_bar.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Time: 01:30"));
+        assert!(buffer_contains(&buf, "Progress: 50%"));
+        assert!(buffer_contains(&buf, "WPM: 45"));
+    }
+
+    #[test]
+    fn test_status_bar_render_empty_sections() {
+        let theme = Theme::default();
+        let mut status_bar = StatusBarWidget::new();
+
+        let area = Rect::new(0, 0, 30, 2);
+        let mut buf = Buffer::empty(area);
+        status_bar.render(area, &mut buf, &theme);
+
+        // No items means no text is rendered
+        assert_eq!(buffer_row(&buf, 0), " ".repeat(30));
+        assert_eq!(
+            status_bar.min_size(),
+            (MIN_CONTENT_WIDTH * 2, STATUS_BAR_HEIGHT)
+        );
+    }
+
+    #[test]
+    fn test_status_item_span_styles() {
+        let theme = Theme::default();
+        for style_type in [
+            StatusItemType::Normal,
+            StatusItemType::Good,
+            StatusItemType::Poor,
+            StatusItemType::Warning,
+            StatusItemType::Error,
+        ] {
+            let item = StatusItem::new("Label", "Value").style(style_type);
+            let spans = item.to_spans(&theme);
+            assert_eq!(spans.len(), 4);
+        }
+    }
+
+    #[test]
+    fn test_help_widget_render_overlay() {
+        let theme = Theme::default();
+        let mut help = HelpWidget::default()
+            .add_common_shortcuts()
+            .add_section(HelpSection {
+                title: "Session".to_string(),
+                items: vec![
+                    HelpItem::new("p", "Pause session"),
+                    HelpItem::new("r", "Resume session"),
+                ],
+            })
+            .overlay(true);
+
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        help.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Help"));
+        assert!(buffer_contains(&buf, "Navigation"));
+        assert!(buffer_contains(&buf, "Ctrl+C"));
+        assert!(buffer_contains(&buf, "Pause session"));
+    }
+
+    #[test]
+    fn test_help_widget_render_small_area() {
+        let theme = Theme::default();
+        let mut help = HelpWidget::new().add_common_shortcuts();
+
+        // Area smaller than the total help height truncates rendering
+        let area = Rect::new(0, 0, 30, 4);
+        let mut buf = Buffer::empty(area);
+        help.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Help"));
+    }
+
+    #[test]
+    fn test_help_widget_min_size() {
+        let empty = HelpWidget::new();
+        let (width, height) = empty.min_size();
+        assert_eq!(width, MIN_CONTENT_WIDTH * 2);
+        assert_eq!(height, 10);
+
+        let populated = HelpWidget::new().add_common_shortcuts();
+        let (pop_width, pop_height) = populated.min_size();
+        assert!(pop_width >= MIN_CONTENT_WIDTH * 2);
+        assert!(pop_height >= 9);
+    }
+
+    #[test]
+    fn test_create_block_with_and_without_title() {
+        let theme = Theme::default();
+        let area = Rect::new(0, 0, 20, 5);
+
+        let titled = create_block(Some("Titled"), BorderState::Focused, &theme);
+        let mut buf = Buffer::empty(area);
+        RatatuiWidget::render(titled, area, &mut buf);
+        assert!(buffer_contains(&buf, "Titled"));
+
+        let untitled = create_block(None, BorderState::Normal, &theme);
+        let inner = untitled.inner(area);
+        assert_eq!(inner, Rect::new(1, 1, 18, 3));
     }
 }

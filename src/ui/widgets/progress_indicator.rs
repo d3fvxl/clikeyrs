@@ -4,11 +4,7 @@
 
 use crate::ui::theme::Theme;
 use crate::ui::widgets::{create_block, Widget};
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    widgets::Widget as RatatuiWidget,
-};
+use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget as RatatuiWidget};
 use std::time::{Duration, Instant};
 
 /// Progress indicator widget with multiple visualization styles
@@ -97,16 +93,13 @@ impl ProgressIndicatorWidget {
         self
     }
 
-
-
     /// Calculate time estimates
     fn calculate_time_estimates(&self) -> Option<(Duration, Duration)> {
         if let Some(start_time) = self.start_time {
             let elapsed = start_time.elapsed();
             if self.progress > 0.01 {
-                let estimated_total = Duration::from_secs_f64(
-                    elapsed.as_secs_f64() / self.progress as f64
-                );
+                let estimated_total =
+                    Duration::from_secs_f64(elapsed.as_secs_f64() / self.progress as f64);
                 let remaining = estimated_total.saturating_sub(elapsed);
                 return Some((elapsed, remaining));
             }
@@ -174,7 +167,7 @@ impl ProgressIndicatorWidget {
 
         // Add progress text if there's space
         if let Some(text) = self.create_progress_text(theme) {
-            let text_area = if compact { area } else { area };
+            let text_area = area;
             if text_area.height > 0 && text_area.width > text.len() as u16 + 2 {
                 let text_x = text_area.x + (text_area.width - text.len() as u16) / 2;
                 let text_y = text_area.y + text_area.height / 2;
@@ -182,7 +175,7 @@ impl ProgressIndicatorWidget {
                 if text_y < text_area.y + text_area.height {
                     for (i, ch) in text.chars().enumerate() {
                         if text_x + (i as u16) < text_area.x + text_area.width {
-                            buf.get_mut(text_x + i as u16, text_y)
+                            buf[(text_x + i as u16, text_y)]
                                 .set_char(ch)
                                 .set_style(theme.typography.special.highlight);
                         }
@@ -204,7 +197,7 @@ impl ProgressIndicatorWidget {
         let filled_style = theme.components.progress_bar.filled;
         for x in 0..filled_width {
             if area.x + x < area.x + area.width {
-                buf.get_mut(area.x + x, area.y)
+                buf[(area.x + x, area.y)]
                     .set_symbol("█")
                     .set_style(filled_style);
             }
@@ -214,14 +207,12 @@ impl ProgressIndicatorWidget {
         let empty_style = theme.components.progress_bar.empty;
         for x in filled_width..area.width {
             if area.x + x < area.x + area.width {
-                buf.get_mut(area.x + x, area.y)
+                buf[(area.x + x, area.y)]
                     .set_symbol("░")
                     .set_style(empty_style);
             }
         }
     }
-
-
 
     /// Render percentage only
     fn render_percentage_only(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
@@ -238,7 +229,7 @@ impl ProgressIndicatorWidget {
 
             for (i, ch) in text.chars().enumerate() {
                 if start_x + (i as u16) < area.x + area.width && y < area.y + area.height {
-                    buf.get_mut(start_x + i as u16, y)
+                    buf[(start_x + i as u16, y)]
                         .set_char(ch)
                         .set_style(theme.typography.special.highlight);
                 }
@@ -268,8 +259,6 @@ impl Widget for ProgressIndicatorWidget {
             ProgressStyle::PercentageOnly => (8, 1),
         }
     }
-
-
 }
 
 /// Builder for progress indicator widget
@@ -321,8 +310,6 @@ impl ProgressIndicatorBuilder {
         self
     }
 
-
-
     /// Build the widget
     pub fn build(self) -> ProgressIndicatorWidget {
         self.widget
@@ -332,6 +319,21 @@ impl ProgressIndicatorBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::theme::Theme;
+
+    /// Collect the symbols of a buffer row into a plain string
+    fn buffer_row(buf: &Buffer, y: u16) -> String {
+        let area = buf.area;
+        (area.x..area.x + area.width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
+    }
+
+    /// Check whether the buffer contains the given text on any row
+    fn buffer_contains(buf: &Buffer, needle: &str) -> bool {
+        let area = buf.area;
+        (area.y..area.y + area.height).any(|y| buffer_row(buf, y).contains(needle))
+    }
 
     #[test]
     fn test_progress_indicator_creation() {
@@ -407,5 +409,166 @@ mod tests {
         assert_eq!(percentage.min_size(), (4, 1));
     }
 
+    #[test]
+    fn test_time_estimates_unavailable() {
+        let mut widget = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
 
+        // No start time set
+        assert!(widget.calculate_time_estimates().is_none());
+
+        // Progress too small for a meaningful estimate
+        widget.set_start_time(Instant::now());
+        widget.set_progress(0.0);
+        assert!(widget.calculate_time_estimates().is_none());
+    }
+
+    #[test]
+    fn test_progress_text_branches() {
+        let theme = Theme::default();
+
+        // Custom text takes precedence over everything else
+        let mut custom = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        custom.custom_text("Loading...");
+        assert_eq!(
+            custom.create_progress_text(&theme),
+            Some("Loading...".to_string())
+        );
+
+        // Percentage only
+        let mut percentage = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        percentage.set_progress(0.25);
+        assert_eq!(
+            percentage.create_progress_text(&theme),
+            Some("25%".to_string())
+        );
+
+        // Nothing enabled yields no text
+        let mut silent = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        silent.show_percentage(false);
+        assert_eq!(silent.create_progress_text(&theme), None);
+
+        // Time estimates are appended when available
+        let mut timed = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        timed.set_progress(0.5);
+        timed.show_time_estimates(true);
+        timed.set_start_time(Instant::now() - Duration::from_secs(30));
+        let text = timed.create_progress_text(&theme).unwrap();
+        assert!(text.starts_with("50%"));
+        assert!(text.contains(" • "));
+        assert!(text.contains('/'));
+    }
+
+    #[test]
+    fn test_render_linear_bar_with_title() {
+        let theme = Theme::default();
+        let mut widget = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        widget.set_progress(0.5).title("Session");
+
+        let area = Rect::new(0, 0, 30, 3);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Session"));
+        // Inner bar row is at y=1 inside the border
+        let bar_row = buffer_row(&buf, 1);
+        assert!(bar_row.contains('█'));
+        assert!(bar_row.contains('░'));
+        assert!(bar_row.contains("50%"));
+    }
+
+    #[test]
+    fn test_render_linear_bar_full_and_empty() {
+        let theme = Theme::default();
+        let area = Rect::new(0, 0, 30, 3);
+
+        let mut full = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        full.set_progress(1.0).show_percentage(false);
+        let mut full_buf = Buffer::empty(area);
+        full.render(area, &mut full_buf, &theme);
+        let full_row = buffer_row(&full_buf, 1);
+        assert!(full_row.contains('█'));
+        assert!(!full_row.contains('░'));
+
+        let mut empty = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        empty.set_progress(0.0).show_percentage(false);
+        let mut empty_buf = Buffer::empty(area);
+        empty.render(area, &mut empty_buf, &theme);
+        let empty_row = buffer_row(&empty_buf, 1);
+        assert!(empty_row.contains('░'));
+        assert!(!empty_row.contains('█'));
+    }
+
+    #[test]
+    fn test_render_linear_bar_tiny_area() {
+        let theme = Theme::default();
+        let mut widget = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        widget.set_progress(0.5);
+
+        // Too small for the inner bar or overlay text; must not panic
+        let area = Rect::new(0, 0, 3, 2);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+    }
+
+    #[test]
+    fn test_render_percentage_only() {
+        let theme = Theme::default();
+        let mut widget = ProgressIndicatorWidget::new(ProgressStyle::PercentageOnly);
+        widget.set_progress(0.75);
+
+        let area = Rect::new(0, 0, 10, 1);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "75%"));
+    }
+
+    #[test]
+    fn test_render_percentage_only_custom_text() {
+        let theme = Theme::default();
+        let mut widget = ProgressIndicatorWidget::new(ProgressStyle::PercentageOnly);
+        widget.custom_text("Done!");
+
+        let area = Rect::new(0, 0, 12, 1);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Done!"));
+    }
+
+    #[test]
+    fn test_render_percentage_only_text_wider_than_area() {
+        let theme = Theme::default();
+        let mut widget = ProgressIndicatorWidget::new(ProgressStyle::PercentageOnly);
+        widget.custom_text("This text is far too long");
+
+        let area = Rect::new(0, 0, 4, 1);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        // Text does not fit, so nothing is drawn
+        assert_eq!(buffer_row(&buf, 0), "    ");
+    }
+
+    #[test]
+    fn test_preferred_sizes() {
+        let available = Rect::new(0, 0, 100, 20);
+
+        let linear = ProgressIndicatorWidget::new(ProgressStyle::LinearBar);
+        assert_eq!(linear.preferred_size(available), (60, 3));
+
+        let percentage = ProgressIndicatorWidget::new(ProgressStyle::PercentageOnly);
+        assert_eq!(percentage.preferred_size(available), (8, 1));
+    }
+
+    #[test]
+    fn test_builder_estimated_duration() {
+        let mut widget = ProgressIndicatorBuilder::new(ProgressStyle::PercentageOnly)
+            .start_time(Instant::now())
+            .build();
+        widget.set_estimated_duration(Duration::from_secs(300));
+
+        assert!(widget.start_time.is_some());
+        assert_eq!(widget.estimated_duration, Some(Duration::from_secs(300)));
+    }
 }

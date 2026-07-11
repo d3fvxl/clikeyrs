@@ -145,7 +145,12 @@ impl StatsPanelWidget {
     }
 
     /// Get performance level for a metric
-    fn get_performance_level(&self, value: f64, good_threshold: f64, excellent_threshold: f64) -> PerformanceLevel {
+    fn get_performance_level(
+        &self,
+        value: f64,
+        good_threshold: f64,
+        excellent_threshold: f64,
+    ) -> PerformanceLevel {
         if value >= excellent_threshold {
             PerformanceLevel::Excellent
         } else if value >= good_threshold {
@@ -157,12 +162,20 @@ impl StatsPanelWidget {
 
     /// Get WPM performance level
     fn get_wpm_performance(&self) -> PerformanceLevel {
-        self.get_performance_level(self.stats.net_wpm, self.thresholds.good_wpm, self.thresholds.excellent_wpm)
+        self.get_performance_level(
+            self.stats.net_wpm,
+            self.thresholds.good_wpm,
+            self.thresholds.excellent_wpm,
+        )
     }
 
     /// Get accuracy performance level
     fn get_accuracy_performance(&self) -> PerformanceLevel {
-        self.get_performance_level(self.stats.accuracy, self.thresholds.good_accuracy, self.thresholds.excellent_accuracy)
+        self.get_performance_level(
+            self.stats.accuracy,
+            self.thresholds.good_accuracy,
+            self.thresholds.excellent_accuracy,
+        )
     }
 
     /// Get style for performance level
@@ -191,8 +204,6 @@ impl StatsPanelWidget {
         format!("{:02}:{:02}", minutes, seconds)
     }
 
-
-
     /// Render compact layout
     fn render_compact(&self, area: Rect, buf: &mut Buffer, theme: &Theme) {
         if area.height == 0 {
@@ -205,23 +216,38 @@ impl StatsPanelWidget {
         let wpm_perf = self.get_wpm_performance();
         let wpm_style = self.get_performance_style(wpm_perf, theme);
         spans.push(Span::styled("WPM: ", theme.components.stats_panel.labels));
-        spans.push(Span::styled(format!("{:.0}", self.stats.net_wpm), wpm_style));
+        spans.push(Span::styled(
+            format!("{:.0}", self.stats.net_wpm),
+            wpm_style,
+        ));
 
         // Accuracy
-        spans.push(Span::styled(" • Acc: ", theme.components.stats_panel.labels));
+        spans.push(Span::styled(
+            " • Acc: ",
+            theme.components.stats_panel.labels,
+        ));
         let acc_perf = self.get_accuracy_performance();
         let acc_style = self.get_performance_style(acc_perf, theme);
-        spans.push(Span::styled(format!("{:.1}%", self.stats.accuracy), acc_style));
+        spans.push(Span::styled(
+            format!("{:.1}%", self.stats.accuracy),
+            acc_style,
+        ));
 
         // Time
-        spans.push(Span::styled(" • Time: ", theme.components.stats_panel.labels));
+        spans.push(Span::styled(
+            " • Time: ",
+            theme.components.stats_panel.labels,
+        ));
         spans.push(Span::styled(
             self.format_duration(self.stats.duration),
             theme.components.stats_panel.values,
         ));
 
         // Errors
-        spans.push(Span::styled(" • Errors: ", theme.components.stats_panel.labels));
+        spans.push(Span::styled(
+            " • Errors: ",
+            theme.components.stats_panel.labels,
+        ));
         let error_style = if self.stats.errors == 0 {
             theme.components.stats_panel.good_values
         } else {
@@ -256,12 +282,21 @@ impl StatsPanelWidget {
             }
 
             line1_spans.push(Span::styled("WPM: ", theme.components.stats_panel.labels));
-            line1_spans.push(Span::styled(format!("{:.1}", self.stats.net_wpm), wpm_style));
+            line1_spans.push(Span::styled(
+                format!("{:.1}", self.stats.net_wpm),
+                wpm_style,
+            ));
 
-            line1_spans.push(Span::styled("  •  Accuracy: ", theme.components.stats_panel.labels));
+            line1_spans.push(Span::styled(
+                "  •  Accuracy: ",
+                theme.components.stats_panel.labels,
+            ));
             let acc_perf = self.get_accuracy_performance();
             let acc_style = self.get_performance_style(acc_perf, theme);
-            line1_spans.push(Span::styled(format!("{:.1}%", self.stats.accuracy), acc_style));
+            line1_spans.push(Span::styled(
+                format!("{:.1}%", self.stats.accuracy),
+                acc_style,
+            ));
 
             let paragraph1 = Paragraph::new(Line::from(line1_spans)).alignment(Alignment::Center);
             RatatuiWidget::render(paragraph1, chunks[0], buf);
@@ -274,7 +309,10 @@ impl StatsPanelWidget {
                 theme.components.stats_panel.values,
             ));
 
-            line2_spans.push(Span::styled("  •  Errors: ", theme.components.stats_panel.labels));
+            line2_spans.push(Span::styled(
+                "  •  Errors: ",
+                theme.components.stats_panel.labels,
+            ));
             let error_style = if self.stats.errors == 0 {
                 theme.components.stats_panel.good_values
             } else {
@@ -282,7 +320,10 @@ impl StatsPanelWidget {
             };
             line2_spans.push(Span::styled(format!("{}", self.stats.errors), error_style));
 
-            line2_spans.push(Span::styled("  •  Chars: ", theme.components.stats_panel.labels));
+            line2_spans.push(Span::styled(
+                "  •  Chars: ",
+                theme.components.stats_panel.labels,
+            ));
             line2_spans.push(Span::styled(
                 format!("{}", self.stats.chars_typed),
                 theme.components.stats_panel.values,
@@ -318,11 +359,20 @@ impl StatsPanelWidget {
                 line1_spans.push(Span::styled(" ", Style::default()));
             }
 
-            line1_spans.push(Span::styled("Net WPM: ", theme.components.stats_panel.labels));
+            line1_spans.push(Span::styled(
+                "Net WPM: ",
+                theme.components.stats_panel.labels,
+            ));
             let wpm_style = self.get_performance_style(wpm_perf, theme);
-            line1_spans.push(Span::styled(format!("{:.1}", self.stats.net_wpm), wpm_style));
+            line1_spans.push(Span::styled(
+                format!("{:.1}", self.stats.net_wpm),
+                wpm_style,
+            ));
 
-            line1_spans.push(Span::styled("  •  Gross WPM: ", theme.components.stats_panel.labels));
+            line1_spans.push(Span::styled(
+                "  •  Gross WPM: ",
+                theme.components.stats_panel.labels,
+            ));
             line1_spans.push(Span::styled(
                 format!("{:.1}", self.stats.wpm),
                 theme.components.stats_panel.values,
@@ -335,30 +385,48 @@ impl StatsPanelWidget {
             let mut line2_spans = Vec::new();
             let acc_perf = self.get_accuracy_performance();
 
-            line2_spans.push(Span::styled("Accuracy: ", theme.components.stats_panel.labels));
+            line2_spans.push(Span::styled(
+                "Accuracy: ",
+                theme.components.stats_panel.labels,
+            ));
             let acc_style = self.get_performance_style(acc_perf, theme);
-            line2_spans.push(Span::styled(format!("{:.1}%", self.stats.accuracy), acc_style));
+            line2_spans.push(Span::styled(
+                format!("{:.1}%", self.stats.accuracy),
+                acc_style,
+            ));
 
-            line2_spans.push(Span::styled("  •  Error Rate: ", theme.components.stats_panel.labels));
+            line2_spans.push(Span::styled(
+                "  •  Error Rate: ",
+                theme.components.stats_panel.labels,
+            ));
             let error_rate_style = if self.stats.error_rate < 1.0 {
                 theme.components.stats_panel.good_values
             } else {
                 theme.components.stats_panel.poor_values
             };
-            line2_spans.push(Span::styled(format!("{:.1}/min", self.stats.error_rate), error_rate_style));
+            line2_spans.push(Span::styled(
+                format!("{:.1}/min", self.stats.error_rate),
+                error_rate_style,
+            ));
 
             let paragraph2 = Paragraph::new(Line::from(line2_spans)).alignment(Alignment::Center);
             RatatuiWidget::render(paragraph2, chunks[1], buf);
 
             // Line 3: Characters and Time
             let mut line3_spans = Vec::new();
-            line3_spans.push(Span::styled("Characters: ", theme.components.stats_panel.labels));
+            line3_spans.push(Span::styled(
+                "Characters: ",
+                theme.components.stats_panel.labels,
+            ));
             line3_spans.push(Span::styled(
                 format!("{}", self.stats.chars_typed),
                 theme.components.stats_panel.values,
             ));
 
-            line3_spans.push(Span::styled("  •  Time: ", theme.components.stats_panel.labels));
+            line3_spans.push(Span::styled(
+                "  •  Time: ",
+                theme.components.stats_panel.labels,
+            ));
             line3_spans.push(Span::styled(
                 self.format_duration(self.stats.duration),
                 theme.components.stats_panel.values,
@@ -369,13 +437,19 @@ impl StatsPanelWidget {
 
             // Line 4: Streaks
             let mut line4_spans = Vec::new();
-            line4_spans.push(Span::styled("Streak: ", theme.components.stats_panel.labels));
+            line4_spans.push(Span::styled(
+                "Streak: ",
+                theme.components.stats_panel.labels,
+            ));
             line4_spans.push(Span::styled(
                 format!("{}", self.stats.correct_streak),
                 theme.components.stats_panel.good_values,
             ));
 
-            line4_spans.push(Span::styled("  •  Best: ", theme.components.stats_panel.labels));
+            line4_spans.push(Span::styled(
+                "  •  Best: ",
+                theme.components.stats_panel.labels,
+            ));
             line4_spans.push(Span::styled(
                 format!("{}", self.stats.best_streak),
                 theme.components.stats_panel.good_values,
@@ -415,7 +489,10 @@ impl StatsPanelWidget {
                 }
 
                 wpm_spans.push(Span::styled("WPM\n", theme.components.stats_panel.labels));
-                wpm_spans.push(Span::styled(format!("{:.0}", self.stats.net_wpm), wpm_style));
+                wpm_spans.push(Span::styled(
+                    format!("{:.0}", self.stats.net_wpm),
+                    wpm_style,
+                ));
 
                 let wpm_paragraph = Paragraph::new(Text::from(vec![Line::from(wpm_spans)]))
                     .alignment(Alignment::Center);
@@ -425,8 +502,14 @@ impl StatsPanelWidget {
                 let acc_perf = self.get_accuracy_performance();
                 let acc_style = self.get_performance_style(acc_perf, theme);
                 let mut acc_spans = Vec::new();
-                acc_spans.push(Span::styled("Accuracy\n", theme.components.stats_panel.labels));
-                acc_spans.push(Span::styled(format!("{:.1}%", self.stats.accuracy), acc_style));
+                acc_spans.push(Span::styled(
+                    "Accuracy\n",
+                    theme.components.stats_panel.labels,
+                ));
+                acc_spans.push(Span::styled(
+                    format!("{:.1}%", self.stats.accuracy),
+                    acc_style,
+                ));
 
                 let acc_paragraph = Paragraph::new(Text::from(vec![Line::from(acc_spans)]))
                     .alignment(Alignment::Center);
@@ -447,7 +530,10 @@ impl StatsPanelWidget {
                     theme.components.stats_panel.poor_values
                 };
                 let mut error_spans = Vec::new();
-                error_spans.push(Span::styled("Errors\n", theme.components.stats_panel.labels));
+                error_spans.push(Span::styled(
+                    "Errors\n",
+                    theme.components.stats_panel.labels,
+                ));
                 error_spans.push(Span::styled(format!("{}", self.stats.errors), error_style));
 
                 let error_paragraph = Paragraph::new(Text::from(vec![Line::from(error_spans)]))
@@ -455,12 +541,13 @@ impl StatsPanelWidget {
                 RatatuiWidget::render(error_paragraph, bottom_chunks[0], buf);
 
                 // Time section
-                let mut time_spans = Vec::new();
-                time_spans.push(Span::styled("Time\n", theme.components.stats_panel.labels));
-                time_spans.push(Span::styled(
-                    self.format_duration(self.stats.duration),
-                    theme.components.stats_panel.values,
-                ));
+                let time_spans = vec![
+                    Span::styled("Time\n", theme.components.stats_panel.labels),
+                    Span::styled(
+                        self.format_duration(self.stats.duration),
+                        theme.components.stats_panel.values,
+                    ),
+                ];
 
                 let time_paragraph = Paragraph::new(Text::from(vec![Line::from(time_spans)]))
                     .alignment(Alignment::Center);
@@ -577,7 +664,37 @@ impl StatsPanelBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+    use crate::ui::theme::Theme;
+
+    /// Collect the symbols of a buffer row into a plain string
+    fn buffer_row(buf: &Buffer, y: u16) -> String {
+        let area = buf.area;
+        (area.x..area.x + area.width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
+    }
+
+    /// Check whether the buffer contains the given text on any row
+    fn buffer_contains(buf: &Buffer, needle: &str) -> bool {
+        let area = buf.area;
+        (area.y..area.y + area.height).any(|y| buffer_row(buf, y).contains(needle))
+    }
+
+    /// Sample statistics used by render tests
+    fn sample_stats() -> TypingStats {
+        TypingStats {
+            wpm: 48.0,
+            net_wpm: 45.0,
+            accuracy: 96.5,
+            chars_typed: 240,
+            errors: 3,
+            duration: Duration::from_secs(125),
+            chars_per_minute: 225.0,
+            error_rate: 1.5,
+            correct_streak: 12,
+            best_streak: 30,
+        }
+    }
 
     #[test]
     fn test_stats_panel_creation() {
@@ -589,16 +706,21 @@ mod tests {
     #[test]
     fn test_performance_levels() {
         let widget = StatsPanelWidget::new(PanelLayout::Standard);
-        let mut stats = TypingStats::default();
 
         // Test excellent performance
-        stats.net_wpm = 65.0;
-        stats.accuracy = 99.0;
+        let mut stats = TypingStats {
+            net_wpm: 65.0,
+            accuracy: 99.0,
+            ..Default::default()
+        };
         let mut widget = widget;
         widget.update_stats(stats.clone());
 
         assert_eq!(widget.get_wpm_performance(), PerformanceLevel::Excellent);
-        assert_eq!(widget.get_accuracy_performance(), PerformanceLevel::Excellent);
+        assert_eq!(
+            widget.get_accuracy_performance(),
+            PerformanceLevel::Excellent
+        );
 
         // Test poor performance
         stats.net_wpm = 20.0;
@@ -664,14 +786,230 @@ mod tests {
 
     #[test]
     fn test_performance_thresholds() {
-        let mut thresholds = PerformanceThresholds::default();
-        thresholds.good_wpm = 50.0;
-        thresholds.excellent_wpm = 70.0;
+        let thresholds = PerformanceThresholds {
+            good_wpm: 50.0,
+            excellent_wpm: 70.0,
+            ..Default::default()
+        };
 
         let mut widget = StatsPanelWidget::new(PanelLayout::Standard);
         widget.set_thresholds(thresholds.clone());
 
         assert_eq!(widget.thresholds.good_wpm, 50.0);
         assert_eq!(widget.thresholds.excellent_wpm, 70.0);
+    }
+
+    #[test]
+    fn test_good_performance_level() {
+        let mut widget = StatsPanelWidget::new(PanelLayout::Standard);
+        widget.update_stats(TypingStats {
+            net_wpm: 50.0,
+            accuracy: 96.0,
+            ..Default::default()
+        });
+
+        assert_eq!(widget.get_wpm_performance(), PerformanceLevel::Good);
+        assert_eq!(widget.get_accuracy_performance(), PerformanceLevel::Good);
+    }
+
+    #[test]
+    fn test_performance_styles_and_indicators() {
+        let theme = Theme::default();
+        let widget = StatsPanelWidget::new(PanelLayout::Standard);
+
+        assert_eq!(
+            widget.get_performance_style(PerformanceLevel::Excellent, &theme),
+            theme.components.stats_panel.good_values
+        );
+        assert_eq!(
+            widget.get_performance_style(PerformanceLevel::Good, &theme),
+            theme.components.stats_panel.values
+        );
+        assert_eq!(
+            widget.get_performance_style(PerformanceLevel::Poor, &theme),
+            theme.components.stats_panel.poor_values
+        );
+
+        assert_eq!(widget.create_indicator(PerformanceLevel::Excellent), "⭐");
+        assert_eq!(widget.create_indicator(PerformanceLevel::Good), "👍");
+        assert_eq!(widget.create_indicator(PerformanceLevel::Poor), "📈");
+    }
+
+    #[test]
+    fn test_render_compact_layout() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Compact);
+        widget.update_stats(sample_stats());
+
+        let area = Rect::new(0, 0, 60, 1);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        let row = buffer_row(&buf, 0);
+        assert!(row.contains("WPM: 45"));
+        assert!(row.contains("Acc: 96.5%"));
+        assert!(row.contains("Time: 02:05"));
+        assert!(row.contains("Errors: 3"));
+    }
+
+    #[test]
+    fn test_render_compact_zero_errors_and_zero_height() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Compact);
+        widget.update_stats(TypingStats::default());
+
+        // Zero-height area must be a no-op
+        let empty_area = Rect::new(0, 0, 60, 0);
+        let mut empty_buf = Buffer::empty(empty_area);
+        widget.render(empty_area, &mut empty_buf, &theme);
+
+        // Zero errors exercises the good-values styling branch
+        let area = Rect::new(0, 0, 60, 1);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+        assert!(buffer_contains(&buf, "Errors: 0"));
+    }
+
+    #[test]
+    fn test_render_standard_layout_with_indicators() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Standard);
+        widget.update_stats(sample_stats());
+
+        let area = Rect::new(0, 0, 60, 2);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "WPM: 45.0"));
+        assert!(buffer_contains(&buf, "Accuracy: 96.5%"));
+        assert!(buffer_contains(&buf, "Time: 02:05"));
+        assert!(buffer_contains(&buf, "Chars: 240"));
+    }
+
+    #[test]
+    fn test_render_standard_layout_without_indicators() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Standard);
+        widget
+            .update_stats(TypingStats::default())
+            .show_indicators(false);
+
+        let area = Rect::new(0, 0, 60, 2);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Errors: 0"));
+    }
+
+    #[test]
+    fn test_render_detailed_layout() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Detailed);
+        widget.update_stats(sample_stats());
+
+        let area = Rect::new(0, 0, 70, 4);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Net WPM: 45.0"));
+        assert!(buffer_contains(&buf, "Gross WPM: 48.0"));
+        assert!(buffer_contains(&buf, "Error Rate: 1.5/min"));
+        assert!(buffer_contains(&buf, "Characters: 240"));
+        assert!(buffer_contains(&buf, "Streak: 12"));
+        assert!(buffer_contains(&buf, "Best: 30"));
+    }
+
+    #[test]
+    fn test_render_detailed_low_error_rate_no_indicators() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Detailed);
+        widget
+            .update_stats(TypingStats {
+                error_rate: 0.5,
+                ..Default::default()
+            })
+            .show_indicators(false);
+
+        let area = Rect::new(0, 0, 70, 4);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Error Rate: 0.5/min"));
+    }
+
+    #[test]
+    fn test_render_grid_layout() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Grid);
+        widget.update_stats(sample_stats());
+
+        let area = Rect::new(0, 0, 40, 4);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "WPM"));
+        assert!(buffer_contains(&buf, "Accuracy"));
+        assert!(buffer_contains(&buf, "Errors"));
+        assert!(buffer_contains(&buf, "Time"));
+    }
+
+    #[test]
+    fn test_render_grid_layout_zero_errors_no_indicators() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Grid);
+        widget
+            .update_stats(TypingStats::default())
+            .show_indicators(false);
+
+        let area = Rect::new(0, 0, 40, 4);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Errors"));
+    }
+
+    #[test]
+    fn test_render_with_title_block() {
+        let theme = Theme::default();
+        let mut widget = StatsPanelWidget::new(PanelLayout::Compact);
+        widget.update_stats(sample_stats()).title("Live Stats");
+
+        let area = Rect::new(0, 0, 60, 3);
+        let mut buf = Buffer::empty(area);
+        widget.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Live Stats"));
+        assert!(buffer_contains(&buf, "WPM: 45"));
+    }
+
+    #[test]
+    fn test_preferred_sizes() {
+        let available = Rect::new(0, 0, 100, 20);
+
+        let compact = StatsPanelWidget::new(PanelLayout::Compact);
+        assert_eq!(compact.preferred_size(available), (80, 1));
+
+        let standard = StatsPanelWidget::new(PanelLayout::Standard);
+        assert_eq!(standard.preferred_size(available), (80, 2));
+
+        let detailed = StatsPanelWidget::new(PanelLayout::Detailed);
+        assert_eq!(detailed.preferred_size(available), (80, 4));
+
+        let grid = StatsPanelWidget::new(PanelLayout::Grid);
+        assert_eq!(grid.preferred_size(available), (40, 4));
+    }
+
+    #[test]
+    fn test_historical_stats_and_thresholds_builder() {
+        let widget = StatsPanelBuilder::new(PanelLayout::Grid)
+            .historical_stats(sample_stats())
+            .thresholds(PerformanceThresholds {
+                good_wpm: 30.0,
+                ..Default::default()
+            })
+            .build();
+
+        assert!(widget.historical_stats.is_some());
+        assert_eq!(widget.thresholds.good_wpm, 30.0);
     }
 }

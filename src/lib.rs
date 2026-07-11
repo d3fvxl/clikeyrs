@@ -58,3 +58,81 @@ impl From<syn::Error> for Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_io_error_display() {
+        let io_err = std::io::Error::new(std::io::ErrorKind::NotFound, "file missing");
+        let err = Error::Io(io_err);
+        assert_eq!(err.to_string(), "IO error: file missing");
+    }
+
+    #[test]
+    fn test_parse_error_display() {
+        let err = Error::Parse("unexpected token".to_string());
+        assert_eq!(err.to_string(), "Parse error: unexpected token");
+    }
+
+    #[test]
+    fn test_config_error_display() {
+        let err = Error::Config("missing field".to_string());
+        assert_eq!(err.to_string(), "Configuration error: missing field");
+    }
+
+    #[test]
+    fn test_training_error_display() {
+        let err = Error::Training("session aborted".to_string());
+        assert_eq!(err.to_string(), "Training error: session aborted");
+    }
+
+    #[test]
+    fn test_error_trait_implementation() {
+        let err = Error::Parse("bad input".to_string());
+        let dyn_err: &dyn std::error::Error = &err;
+        assert!(dyn_err.source().is_none());
+        assert_eq!(dyn_err.to_string(), "Parse error: bad input");
+    }
+
+    #[test]
+    fn test_from_io_error() {
+        let io_err = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "denied");
+        let err: Error = io_err.into();
+        assert!(matches!(err, Error::Io(_)));
+        assert_eq!(err.to_string(), "IO error: denied");
+    }
+
+    #[test]
+    fn test_from_regex_error() {
+        let invalid_pattern = format!("{}unclosed", "(");
+        let regex_err = regex::Regex::new(&invalid_pattern).unwrap_err();
+        let err: Error = regex_err.into();
+        match &err {
+            Error::Parse(msg) => assert!(msg.starts_with("Regex error: ")),
+            other => panic!("expected Error::Parse, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_from_syn_error() {
+        let syn_err = syn::parse_str::<syn::Expr>("fn not an expr").unwrap_err();
+        let err: Error = syn_err.into();
+        match &err {
+            Error::Parse(msg) => assert!(msg.starts_with("Syntax error: ")),
+            other => panic!("expected Error::Parse, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn test_result_alias() {
+        fn produces_error() -> Result<()> {
+            Err(Error::Training("failed".to_string()))
+        }
+
+        let result = produces_error();
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err().to_string(), "Training error: failed");
+    }
+}

@@ -18,7 +18,7 @@ use ratatui::{
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::Style,
     text::{Line, Span, Text},
-    widgets::{Paragraph},
+    widgets::Paragraph,
     Terminal,
 };
 use std::io::{self, Stdout};
@@ -35,9 +35,7 @@ pub use layout::LayoutManager;
 /// Block completion result
 #[derive(Debug)]
 enum BlockResult {
-    Completed {
-        stats: crate::core::Statistics,
-    },
+    Completed { stats: crate::core::Statistics },
     UserExit,
 }
 
@@ -109,7 +107,8 @@ impl ModernTerminalTrainer {
         }
 
         // Setup terminal
-        enable_raw_mode().map_err(|e| crate::Error::Training(format!("Failed to enable raw mode: {}", e)))?;
+        enable_raw_mode()
+            .map_err(|e| crate::Error::Training(format!("Failed to enable raw mode: {}", e)))?;
         let mut stdout = io::stdout();
         execute!(stdout, EnterAlternateScreen, EnableMouseCapture)
             .map_err(|e| crate::Error::Training(format!("Failed to setup terminal: {}", e)))?;
@@ -130,13 +129,18 @@ impl ModernTerminalTrainer {
         }
 
         if let Some(mut terminal) = self.terminal.take() {
-            disable_raw_mode().map_err(|e| crate::Error::Training(format!("Failed to disable raw mode: {}", e)))?;
+            disable_raw_mode().map_err(|e| {
+                crate::Error::Training(format!("Failed to disable raw mode: {}", e))
+            })?;
             execute!(
                 terminal.backend_mut(),
                 LeaveAlternateScreen,
                 DisableMouseCapture
-            ).map_err(|e| crate::Error::Training(format!("Failed to cleanup terminal: {}", e)))?;
-            terminal.show_cursor().map_err(|e| crate::Error::Training(format!("Failed to show cursor: {}", e)))?;
+            )
+            .map_err(|e| crate::Error::Training(format!("Failed to cleanup terminal: {}", e)))?;
+            terminal
+                .show_cursor()
+                .map_err(|e| crate::Error::Training(format!("Failed to show cursor: {}", e)))?;
         }
 
         self.initialized = false;
@@ -148,30 +152,30 @@ impl ModernTerminalTrainer {
         let session_start_time = Instant::now();
 
         // Start the session first
-        session.start()
+        session
+            .start()
             .map_err(|e| crate::Error::Training(format!("Failed to start session: {}", e)))?;
 
         // Main session loop - continue until all blocks are completed or user exits
-        loop {
-            // Get the current training block
-            let content = if let Some(block) = session.current_block() {
-                block.text_content()
-            } else {
-                // No more blocks - session is complete
-                break;
-            };
-
+        while let Some(content) = session.current_block().map(|block| block.text_content()) {
             // Run the current block
             let block_result = self.run_block_loop(&content, session_start_time)?;
 
             match block_result {
                 BlockResult::Completed { stats, .. } => {
                     // Record the block result
-                    session.record_block_result(stats)
-                        .map_err(|e| crate::Error::Training(format!("Failed to record result: {}", e)))?;
+                    session.record_block_result(stats).map_err(|e| {
+                        crate::Error::Training(format!("Failed to record result: {}", e))
+                    })?;
 
                     // Move to the next block instantly without showing popup
-                    if session.next_block().map_err(|e| crate::Error::Training(format!("Failed to get next block: {}", e)))?.is_none() {
+                    if session
+                        .next_block()
+                        .map_err(|e| {
+                            crate::Error::Training(format!("Failed to get next block: {}", e))
+                        })?
+                        .is_none()
+                    {
                         // No more blocks - session complete
                         break;
                     }
@@ -188,7 +192,11 @@ impl ModernTerminalTrainer {
     }
 
     /// Run a single block training loop
-    fn run_block_loop(&mut self, content: &str, _session_start_time: Instant) -> Result<BlockResult> {
+    fn run_block_loop(
+        &mut self,
+        content: &str,
+        _session_start_time: Instant,
+    ) -> Result<BlockResult> {
         let mut block_start_time: Option<Instant> = None; // Timer starts on first input
         let mut typing_position = 0;
         let mut errors = Vec::new();
@@ -199,101 +207,118 @@ impl ModernTerminalTrainer {
             if let Ok(true) = event::poll(Duration::from_millis(16)) {
                 if let Ok(event) = event::read() {
                     match event {
-                        Event::Key(KeyEvent { code: KeyCode::Esc, .. }) |
-                        Event::Key(KeyEvent { code: KeyCode::Char('c'), modifiers: event::KeyModifiers::CONTROL, .. }) => {
+                        Event::Key(KeyEvent {
+                            code: KeyCode::Esc, ..
+                        })
+                        | Event::Key(KeyEvent {
+                            code: KeyCode::Char('c'),
+                            modifiers: event::KeyModifiers::CONTROL,
+                            ..
+                        }) => {
                             return Ok(BlockResult::UserExit);
                         }
-                        Event::Key(KeyEvent { code: KeyCode::Char(ch), .. }) => {
-                            if typing_position < content_chars.len() {
-                                // Start timer on first input
-                                if block_start_time.is_none() {
-                                    block_start_time = Some(Instant::now());
-                                }
-
-                                let expected_char = content_chars[typing_position];
-                                let is_correct = ch == expected_char;
-
-                                if !is_correct {
-                                    errors.push(typing_position);
-                                }
-
-                                typing_position += 1;
-
-                                // Update statistics with block time if started, otherwise use zero duration
-                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
-                                self.update_statistics(typing_position, &errors, duration);
+                        Event::Key(KeyEvent {
+                            code: KeyCode::Char(ch),
+                            ..
+                        }) if typing_position < content_chars.len() => {
+                            // Start timer on first input
+                            if block_start_time.is_none() {
+                                block_start_time = Some(Instant::now());
                             }
+
+                            let expected_char = content_chars[typing_position];
+                            let is_correct = ch == expected_char;
+
+                            if !is_correct {
+                                errors.push(typing_position);
+                            }
+
+                            typing_position += 1;
+
+                            // Update statistics with block time if started, otherwise use zero duration
+                            let duration = block_start_time
+                                .map(|start| start.elapsed())
+                                .unwrap_or_default();
+                            self.update_statistics(typing_position, &errors, duration);
                         }
-                        Event::Key(KeyEvent { code: KeyCode::Tab, .. }) => {
-                            if typing_position < content_chars.len() {
-                                // Start timer on first input
-                                if block_start_time.is_none() {
-                                    block_start_time = Some(Instant::now());
-                                }
+                        Event::Key(KeyEvent {
+                            code: KeyCode::Tab, ..
+                        }) if typing_position < content_chars.len() => {
+                            // Start timer on first input
+                            if block_start_time.is_none() {
+                                block_start_time = Some(Instant::now());
+                            }
 
-                                // TAB should be treated as 4 spaces
-                                let mut spaces_matched = 0;
+                            // TAB should be treated as 4 spaces
+                            let mut spaces_matched = 0;
 
-                                // Check up to 4 characters ahead for spaces
-                                for i in 0..4 {
-                                    if typing_position + i < content_chars.len() {
-                                        if content_chars[typing_position + i] == ' ' {
-                                            spaces_matched += 1;
-                                        } else {
-                                            break;
-                                        }
+                            // Check up to 4 characters ahead for spaces
+                            for i in 0..4 {
+                                if typing_position + i < content_chars.len() {
+                                    if content_chars[typing_position + i] == ' ' {
+                                        spaces_matched += 1;
                                     } else {
                                         break;
                                     }
-                                }
-
-                                // If no spaces found, this is an error
-                                if spaces_matched == 0 {
-                                    errors.push(typing_position);
-                                    typing_position += 1; // Still advance position to avoid being stuck
                                 } else {
-                                    // Advance by the number of spaces matched
-                                    typing_position += spaces_matched;
+                                    break;
                                 }
-
-                                // Update statistics with block time if started, otherwise use zero duration
-                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
-                                self.update_statistics(typing_position, &errors, duration);
                             }
+
+                            // If no spaces found, this is an error
+                            if spaces_matched == 0 {
+                                errors.push(typing_position);
+                                typing_position += 1; // Still advance position to avoid being stuck
+                            } else {
+                                // Advance by the number of spaces matched
+                                typing_position += spaces_matched;
+                            }
+
+                            // Update statistics with block time if started, otherwise use zero duration
+                            let duration = block_start_time
+                                .map(|start| start.elapsed())
+                                .unwrap_or_default();
+                            self.update_statistics(typing_position, &errors, duration);
                         }
-                        Event::Key(KeyEvent { code: KeyCode::Enter, .. }) => {
-                            if typing_position < content_chars.len() {
-                                // Start timer on first input
-                                if block_start_time.is_none() {
-                                    block_start_time = Some(Instant::now());
-                                }
-
-                                let expected_char = content_chars[typing_position];
-                                let is_correct = expected_char == '\n';
-
-                                if !is_correct {
-                                    errors.push(typing_position);
-                                }
-
-                                typing_position += 1;
-
-                                // Update statistics with block time if started, otherwise use zero duration
-                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
-                                self.update_statistics(typing_position, &errors, duration);
+                        Event::Key(KeyEvent {
+                            code: KeyCode::Enter,
+                            ..
+                        }) if typing_position < content_chars.len() => {
+                            // Start timer on first input
+                            if block_start_time.is_none() {
+                                block_start_time = Some(Instant::now());
                             }
+
+                            let expected_char = content_chars[typing_position];
+                            let is_correct = expected_char == '\n';
+
+                            if !is_correct {
+                                errors.push(typing_position);
+                            }
+
+                            typing_position += 1;
+
+                            // Update statistics with block time if started, otherwise use zero duration
+                            let duration = block_start_time
+                                .map(|start| start.elapsed())
+                                .unwrap_or_default();
+                            self.update_statistics(typing_position, &errors, duration);
                         }
-                        Event::Key(KeyEvent { code: KeyCode::Backspace, .. }) => {
-                            if typing_position > 0 {
-                                typing_position -= 1;
-                                // Remove error if it was at this position
-                                if let Some(pos) = errors.iter().position(|&x| x == typing_position) {
-                                    errors.remove(pos);
-                                }
-
-                                // Update statistics with block time if started, otherwise use zero duration
-                                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
-                                self.update_statistics(typing_position, &errors, duration);
+                        Event::Key(KeyEvent {
+                            code: KeyCode::Backspace,
+                            ..
+                        }) if typing_position > 0 => {
+                            typing_position -= 1;
+                            // Remove error if it was at this position
+                            if let Some(pos) = errors.iter().position(|&x| x == typing_position) {
+                                errors.remove(pos);
                             }
+
+                            // Update statistics with block time if started, otherwise use zero duration
+                            let duration = block_start_time
+                                .map(|start| start.elapsed())
+                                .unwrap_or_default();
+                            self.update_statistics(typing_position, &errors, duration);
                         }
                         _ => {}
                     }
@@ -303,7 +328,9 @@ impl ModernTerminalTrainer {
             // Check if block is completed
             if typing_position >= content_chars.len() {
                 // Block completed - create statistics and return
-                let duration = block_start_time.map(|start| start.elapsed()).unwrap_or_default();
+                let duration = block_start_time
+                    .map(|start| start.elapsed())
+                    .unwrap_or_default();
                 let final_stats = crate::core::Statistics::new(
                     typing_position,
                     errors.len(),
@@ -311,25 +338,25 @@ impl ModernTerminalTrainer {
                     content_chars.len(),
                 );
 
-                return Ok(BlockResult::Completed {
-                    stats: final_stats,
-                });
+                return Ok(BlockResult::Completed { stats: final_stats });
             }
 
             // Render the UI
             if let Some(ref mut terminal) = self.terminal {
                 let theme = self.theme.clone();
                 let stats = self.stats.clone();
-                terminal.draw(|frame| {
-                    Self::render_training_ui_static(
-                        frame,
-                        content,
-                        typing_position,
-                        &errors,
-                        &stats,
-                        &theme,
-                    );
-                }).map_err(|e| crate::Error::Training(format!("Failed to render: {}", e)))?;
+                terminal
+                    .draw(|frame| {
+                        Self::render_training_ui_static(
+                            frame,
+                            content,
+                            typing_position,
+                            &errors,
+                            &stats,
+                            &theme,
+                        );
+                    })
+                    .map_err(|e| crate::Error::Training(format!("Failed to render: {}", e)))?;
             }
         }
     }
@@ -342,7 +369,8 @@ impl ModernTerminalTrainer {
 
         // Calculate accuracy
         if chars_typed > 0 {
-            self.stats.accuracy = ((chars_typed - errors.len()) as f64 / chars_typed as f64) * 100.0;
+            self.stats.accuracy =
+                ((chars_typed - errors.len()) as f64 / chars_typed as f64) * 100.0;
         } else {
             self.stats.accuracy = 100.0;
         }
@@ -366,11 +394,19 @@ impl ModernTerminalTrainer {
         theme: &Theme,
     ) {
         Self::render_training_ui_with_block_info(
-            frame, content, typing_position, errors, stats, theme, None, None
+            frame,
+            content,
+            typing_position,
+            errors,
+            stats,
+            theme,
+            None,
+            None,
         )
     }
 
     /// Render the training UI with block information
+    #[allow(clippy::too_many_arguments)]
     fn render_training_ui_with_block_info(
         frame: &mut ratatui::Frame,
         content: &str,
@@ -381,7 +417,7 @@ impl ModernTerminalTrainer {
         current_block: Option<usize>,
         total_blocks: Option<usize>,
     ) {
-        let area = frame.size();
+        let area = frame.area();
 
         // Create clean, borderless layout with optimal proportions
         let main_chunks = Layout::default()
@@ -424,7 +460,14 @@ impl ModernTerminalTrainer {
         frame.render_widget(title, main_chunks[1]);
 
         // Code display - hero element takes most space
-        Self::render_code_block_static(frame, main_chunks[2], content, typing_position, errors, theme);
+        Self::render_code_block_static(
+            frame,
+            main_chunks[2],
+            content,
+            typing_position,
+            errors,
+            theme,
+        );
 
         // Compact statistics with progress
         let progress = typing_position as f32 / content.chars().count() as f32;
@@ -460,10 +503,13 @@ impl ModernTerminalTrainer {
     ) {
         // Find minimum indentation to normalize
         let content_lines: Vec<&str> = content.lines().collect();
-        let min_indent = content_lines.iter()
+        let min_indent = content_lines
+            .iter()
             .filter(|line| !line.trim().is_empty())
             .map(|line| {
-                line.chars().take_while(|&ch| ch == '\t' || ch == ' ').count()
+                line.chars()
+                    .take_while(|&ch| ch == '\t' || ch == ' ')
+                    .count()
             })
             .min()
             .unwrap_or(0);
@@ -477,13 +523,15 @@ impl ModernTerminalTrainer {
         let available_height = area.height as usize;
 
         // Find max display line length after removing common indentation
-        let max_display_length = content_lines.iter()
+        let max_display_length = content_lines
+            .iter()
             .map(|line| {
                 if line.trim().is_empty() {
                     0
                 } else {
                     // Convert tabs to 4 spaces for length calculation
-                    line.chars().skip(min_indent)
+                    line.chars()
+                        .skip(min_indent)
                         .map(|ch| if ch == '\t' { 4 } else { 1 })
                         .sum::<usize>()
                 }
@@ -500,7 +548,6 @@ impl ModernTerminalTrainer {
 
         for line_text in content_lines {
             let mut line_spans = Vec::new();
-
 
             // Add horizontal padding for centering
             for _ in 0..horizontal_padding {
@@ -558,7 +605,10 @@ impl ModernTerminalTrainer {
 
         // Ensure we have content to display
         if centered_lines.is_empty() {
-            centered_lines.push(Line::from(vec![Span::styled(" ", theme.typography.code.cursor)]));
+            centered_lines.push(Line::from(vec![Span::styled(
+                " ",
+                theme.typography.code.cursor,
+            )]));
         }
 
         let text = Text::from(centered_lines);
@@ -570,7 +620,13 @@ impl ModernTerminalTrainer {
     }
 
     /// Render statistics panel (static version)
-    fn render_statistics_static(frame: &mut ratatui::Frame, area: Rect, stats: &LiveStatistics, theme: &Theme, progress: f32) {
+    fn render_statistics_static(
+        frame: &mut ratatui::Frame,
+        area: Rect,
+        stats: &LiveStatistics,
+        theme: &Theme,
+        progress: f32,
+    ) {
         // Borderless statistics for clean minimal design
         let inner_area = area;
 
@@ -592,7 +648,10 @@ impl ModernTerminalTrainer {
 
         // Compact right stats: Characters, Errors, and Progress
         let progress_percent = progress * 100.0;
-        let right_stats = format!("Chars: {}  Errors: {}  Progress: {:.1}%", stats.chars_typed, stats.errors, progress_percent);
+        let right_stats = format!(
+            "Chars: {}  Errors: {}  Progress: {:.1}%",
+            stats.chars_typed, stats.errors, progress_percent
+        );
         let right_paragraph = Paragraph::new(right_stats)
             .style(theme.components.stats_panel.labels)
             .alignment(Alignment::Center);
@@ -628,7 +687,9 @@ impl crate::ui::Trainer for ModernTerminalTrainer {
 
     fn clear(&mut self) -> Result<()> {
         if let Some(ref mut terminal) = self.terminal {
-            terminal.clear().map_err(|e| crate::Error::Training(format!("Failed to clear: {}", e)))?;
+            terminal
+                .clear()
+                .map_err(|e| crate::Error::Training(format!("Failed to clear: {}", e)))?;
         }
         Ok(())
     }
@@ -654,14 +715,15 @@ impl ModernTrainer for ModernTerminalTrainer {
         Ok(())
     }
 
-
-
     fn get_dimensions(&self) -> Result<(u16, u16)> {
         if let Some(ref terminal) = self.terminal {
-            let size = terminal.size().map_err(|e| crate::Error::Training(format!("Failed to get dimensions: {}", e)))?;
+            let size = terminal
+                .size()
+                .map_err(|e| crate::Error::Training(format!("Failed to get dimensions: {}", e)))?;
             Ok((size.width, size.height))
         } else {
-            crossterm::terminal::size().map_err(|e| crate::Error::Training(format!("Failed to get terminal size: {}", e)))
+            crossterm::terminal::size()
+                .map_err(|e| crate::Error::Training(format!("Failed to get terminal size: {}", e)))
         }
     }
 
@@ -669,8 +731,6 @@ impl ModernTrainer for ModernTerminalTrainer {
         self.initialized
     }
 }
-
-
 
 impl Drop for ModernTerminalTrainer {
     fn drop(&mut self) {

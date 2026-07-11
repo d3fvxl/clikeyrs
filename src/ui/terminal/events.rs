@@ -163,19 +163,16 @@ impl EventHandler {
             } => InputEvent::Enter,
 
             KeyEvent {
-                code: KeyCode::Esc,
-                ..
+                code: KeyCode::Esc, ..
             } => InputEvent::Escape,
 
             KeyEvent {
-                code: KeyCode::Tab,
-                ..
+                code: KeyCode::Tab, ..
             } => InputEvent::Tab,
 
             // Arrow keys
             KeyEvent {
-                code: KeyCode::Up,
-                ..
+                code: KeyCode::Up, ..
             } => InputEvent::Up,
 
             KeyEvent {
@@ -281,7 +278,6 @@ impl EventHandler {
 
             // Application-specific key mappings
 
-
             // Ignore other key combinations
             _ => InputEvent::None,
         }
@@ -351,11 +347,17 @@ mod tests {
 
         // Test character processing
         let char_event = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
-        assert_eq!(handler.process_key_event(char_event), InputEvent::Character('a'));
+        assert_eq!(
+            handler.process_key_event(char_event),
+            InputEvent::Character('a')
+        );
 
         // Test shifted character
         let shift_char_event = KeyEvent::new(KeyCode::Char('A'), KeyModifiers::SHIFT);
-        assert_eq!(handler.process_key_event(shift_char_event), InputEvent::Character('A'));
+        assert_eq!(
+            handler.process_key_event(shift_char_event),
+            InputEvent::Character('A')
+        );
 
         // Test special keys
         let esc_event = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
@@ -409,5 +411,172 @@ mod tests {
         assert_ne!(InputEvent::Character('a'), InputEvent::Character('b'));
         assert_eq!(InputEvent::Escape, InputEvent::Escape);
         assert_ne!(InputEvent::Escape, InputEvent::Enter);
+    }
+
+    #[test]
+    fn test_default_event_handler() {
+        let handler = EventHandler::default();
+        assert_eq!(handler.poll_timeout, Duration::from_millis(50));
+    }
+
+    #[test]
+    fn test_application_command_keys() {
+        let handler = EventHandler::new();
+
+        let cases = [
+            ('q', InputEvent::Quit),
+            ('p', InputEvent::Pause),
+            ('r', InputEvent::Resume),
+            ('h', InputEvent::Help),
+            ('?', InputEvent::Help),
+        ];
+
+        for (ch, expected) in cases {
+            let event = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE);
+            assert_eq!(handler.process_key_event(event), expected);
+        }
+
+        // '?' also maps to Help when shifted
+        let shifted_question = KeyEvent::new(KeyCode::Char('?'), KeyModifiers::SHIFT);
+        assert_eq!(
+            handler.process_key_event(shifted_question),
+            InputEvent::Help
+        );
+    }
+
+    #[test]
+    fn test_special_keys() {
+        let handler = EventHandler::new();
+
+        let backspace = KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE);
+        assert_eq!(handler.process_key_event(backspace), InputEvent::Backspace);
+
+        let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+        assert_eq!(handler.process_key_event(tab), InputEvent::Tab);
+    }
+
+    #[test]
+    fn test_all_arrow_keys() {
+        let handler = EventHandler::new();
+
+        let cases = [
+            (KeyCode::Up, InputEvent::Up),
+            (KeyCode::Down, InputEvent::Down),
+            (KeyCode::Left, InputEvent::Left),
+            (KeyCode::Right, InputEvent::Right),
+        ];
+
+        for (code, expected) in cases {
+            let event = KeyEvent::new(code, KeyModifiers::NONE);
+            assert_eq!(handler.process_key_event(event), expected);
+        }
+    }
+
+    #[test]
+    fn test_all_function_keys() {
+        let handler = EventHandler::new();
+
+        let cases = [
+            (1, InputEvent::F1),
+            (2, InputEvent::F2),
+            (3, InputEvent::F3),
+            (4, InputEvent::F4),
+            (5, InputEvent::F5),
+            (6, InputEvent::F6),
+            (7, InputEvent::F7),
+            (8, InputEvent::F8),
+            (9, InputEvent::F9),
+            (10, InputEvent::F10),
+            (11, InputEvent::F11),
+            (12, InputEvent::F12),
+        ];
+
+        for (number, expected) in cases {
+            let event = KeyEvent::new(KeyCode::F(number), KeyModifiers::NONE);
+            assert_eq!(handler.process_key_event(event), expected);
+        }
+    }
+
+    #[test]
+    fn test_all_control_combinations() {
+        let handler = EventHandler::new();
+
+        let cases = [
+            ('c', InputEvent::CtrlC),
+            ('s', InputEvent::CtrlS),
+            ('z', InputEvent::CtrlZ),
+            ('y', InputEvent::CtrlY),
+        ];
+
+        for (ch, expected) in cases {
+            let event = KeyEvent::new(KeyCode::Char(ch), KeyModifiers::CONTROL);
+            assert_eq!(handler.process_key_event(event), expected);
+        }
+    }
+
+    #[test]
+    fn test_ignored_key_combinations() {
+        let handler = EventHandler::new();
+
+        // Unmapped control combination
+        let ctrl_x = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL);
+        assert_eq!(handler.process_key_event(ctrl_x), InputEvent::None);
+
+        // Alt-modified character
+        let alt_a = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::ALT);
+        assert_eq!(handler.process_key_event(alt_a), InputEvent::None);
+
+        // Unmapped navigation keys
+        let home = KeyEvent::new(KeyCode::Home, KeyModifiers::NONE);
+        assert_eq!(handler.process_key_event(home), InputEvent::None);
+
+        let page_up = KeyEvent::new(KeyCode::PageUp, KeyModifiers::NONE);
+        assert_eq!(handler.process_key_event(page_up), InputEvent::None);
+    }
+
+    #[test]
+    fn test_process_event_variants() {
+        let handler = EventHandler::new();
+
+        // Key events are forwarded to key processing
+        let key_event = Event::Key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        assert_eq!(handler.process_event(key_event), InputEvent::Enter);
+
+        // Mouse events are ignored
+        let mouse_event = Event::Mouse(crossterm::event::MouseEvent {
+            kind: crossterm::event::MouseEventKind::Moved,
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(handler.process_event(mouse_event), InputEvent::None);
+
+        // Resize events are handled elsewhere
+        assert_eq!(
+            handler.process_event(Event::Resize(80, 24)),
+            InputEvent::None
+        );
+
+        // Other terminal events are ignored
+        assert_eq!(handler.process_event(Event::FocusGained), InputEvent::None);
+    }
+
+    #[test]
+    fn test_event_stats_other_events_and_empty_rate() {
+        let mut stats = EventStats::default();
+        assert_eq!(stats.character_rate(), 0.0);
+
+        // Non-character, non-control events hit the catch-all arm
+        stats.record_event(&InputEvent::Enter);
+        stats.record_event(&InputEvent::Escape);
+        stats.record_event(&InputEvent::CtrlS);
+        stats.record_event(&InputEvent::CtrlZ);
+        stats.record_event(&InputEvent::CtrlY);
+
+        assert_eq!(stats.total_events, 5);
+        assert_eq!(stats.character_events, 0);
+        assert_eq!(stats.control_events, 3);
+        assert_eq!(stats.ignored_events, 0);
+        assert_eq!(stats.character_rate(), 0.0);
     }
 }

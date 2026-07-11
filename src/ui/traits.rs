@@ -58,8 +58,6 @@ pub trait EventHandler {
     fn has_events(&self) -> Result<bool>;
 }
 
-
-
 /// Modern trainer trait with enhanced capabilities
 pub trait ModernTrainer: Send + Sync {
     /// Set the active theme
@@ -80,8 +78,6 @@ pub trait ModernTrainer: Send + Sync {
     /// Check if the trainer is properly initialized
     fn is_initialized(&self) -> bool;
 }
-
-
 
 /// Statistics tracking trait
 pub trait StatisticsTracker: Send + Sync {
@@ -106,8 +102,6 @@ pub trait StatisticsTracker: Send + Sync {
     /// Get session duration
     fn session_duration(&self) -> Duration;
 }
-
-
 
 /// Session statistics data structure
 #[derive(Debug, Clone, Default)]
@@ -211,12 +205,7 @@ impl Layout {
 
         Self {
             header: Rect::new(area.x, area.y, area.width, header_height),
-            content: Rect::new(
-                area.x,
-                area.y + header_height,
-                area.width,
-                content_height,
-            ),
+            content: Rect::new(area.x, area.y + header_height, area.width, content_height),
             progress: Rect::new(
                 area.x,
                 area.y + header_height + content_height,
@@ -243,8 +232,6 @@ impl Layout {
         self.content.height >= 5 && self.content.width >= 20
     }
 }
-
-
 
 #[cfg(test)]
 mod tests {

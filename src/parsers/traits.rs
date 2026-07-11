@@ -4,22 +4,17 @@ use crate::core::{Language, SemanticBlock, Token};
 use crate::Result;
 
 /// Block granularity levels for AST parsing
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BlockGranularity {
     /// Individual statements
     Statement,
     /// Expression groups
     Expression,
     /// Complete functions
+    #[default]
     Function,
     /// Module-level constructs
     Module,
-}
-
-impl Default for BlockGranularity {
-    fn default() -> Self {
-        BlockGranularity::Function
-    }
 }
 
 /// Configuration for parsing operations
@@ -366,4 +361,184 @@ pub mod colors {
     pub const BRIGHT_MAGENTA: u8 = 13;
     pub const BRIGHT_CYAN: u8 = 14;
     pub const BRIGHT_WHITE: u8 = 15;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::token::SemanticBlockType;
+    use crate::core::TokenType;
+    use crate::parsers::common::CommonParser;
+
+    #[test]
+    fn test_parse_config_new_defaults() {
+        let config = ParseConfig::new();
+
+        assert_eq!(config.max_block_size, 200);
+        assert!(config.include_comments);
+        assert!(config.include_imports);
+        assert!(config.extract_descriptions);
+        assert_eq!(config.min_block_size, 15);
+        assert_eq!(config.block_granularity, BlockGranularity::Function);
+        assert!(config.preserve_signatures);
+        assert!(!config.extract_method_chains);
+        assert!(config.semantic_grouping);
+    }
+
+    #[test]
+    fn test_parse_config_presets() {
+        let beginner = ParseConfig::beginner();
+        assert_eq!(beginner.max_block_size, 120);
+        assert!(!beginner.include_comments);
+        assert!(!beginner.include_imports);
+        assert_eq!(beginner.block_granularity, BlockGranularity::Statement);
+        assert!(!beginner.semantic_grouping);
+
+        let intermediate = ParseConfig::intermediate();
+        assert_eq!(intermediate.max_block_size, 200);
+        assert_eq!(intermediate.block_granularity, BlockGranularity::Function);
+
+        let advanced = ParseConfig::advanced();
+        assert_eq!(advanced.max_block_size, 300);
+        assert_eq!(advanced.block_granularity, BlockGranularity::Module);
+        assert!(!advanced.preserve_signatures);
+        assert!(advanced.extract_method_chains);
+
+        // Default delegates to intermediate
+        let default = ParseConfig::default();
+        assert_eq!(default.max_block_size, intermediate.max_block_size);
+        assert_eq!(default.min_block_size, intermediate.min_block_size);
+    }
+
+    #[test]
+    fn test_parse_config_builders() {
+        let config = ParseConfig::new()
+            .with_max_block_size(500)
+            .with_comments(false)
+            .with_imports(false)
+            .with_min_block_size(25)
+            .with_granularity(BlockGranularity::Expression)
+            .with_preserve_signatures(false)
+            .with_method_chains(true)
+            .with_semantic_grouping(false);
+
+        assert_eq!(config.max_block_size, 500);
+        assert!(!config.include_comments);
+        assert!(!config.include_imports);
+        assert_eq!(config.min_block_size, 25);
+        assert_eq!(config.block_granularity, BlockGranularity::Expression);
+        assert!(!config.preserve_signatures);
+        assert!(config.extract_method_chains);
+        assert!(!config.semantic_grouping);
+    }
+
+    #[test]
+    fn test_block_granularity_default() {
+        assert_eq!(BlockGranularity::default(), BlockGranularity::Function);
+    }
+
+    #[test]
+    fn test_parse_stats_new_and_default() {
+        let stats = ParseStats::new();
+        assert_eq!(stats.total_lines, 0);
+        assert_eq!(stats.blocks_created, 0);
+        assert_eq!(stats.tokens_extracted, 0);
+        assert_eq!(stats.blocks_split, 0);
+        assert_eq!(stats.blocks_merged, 0);
+
+        let default_stats = ParseStats::default();
+        assert_eq!(default_stats.total_lines, stats.total_lines);
+        assert_eq!(default_stats.blocks_created, stats.blocks_created);
+    }
+
+    #[test]
+    fn test_language_parser_default_methods() {
+        let parser = CommonParser::new(Language::Python);
+
+        assert!(parser.supports_extension("py"));
+        assert!(!parser.supports_extension("rs"));
+        assert_eq!(parser.name(), "Python");
+
+        let recommended = parser.recommended_config();
+        assert_eq!(
+            recommended.max_block_size,
+            ParseConfig::new().max_block_size
+        );
+    }
+
+    #[test]
+    fn test_validate_block() {
+        let parser = CommonParser::new(Language::Python);
+
+        let token = Token::new(
+            "value".to_string(),
+            TokenType::Identifier,
+            1,
+            0,
+            Language::Python,
+        );
+        let valid_block = SemanticBlock::new(vec![token], SemanticBlockType::Expression);
+        assert!(parser.validate_block(&valid_block));
+
+        let empty_block = SemanticBlock::new(vec![], SemanticBlockType::Expression);
+        assert!(!parser.validate_block(&empty_block));
+    }
+
+    #[test]
+    fn test_default_parse_file_reads_from_disk() {
+        let parser = CommonParser::new(Language::Python);
+        let path = std::env::temp_dir().join("clikeyrs_traits_parse_file_test.py");
+        std::fs::write(&path, "import os\n\nresult = compute_value(10, 20)\n").unwrap();
+
+        let result = parser.parse_file(&path, ParseConfig::new().with_min_block_size(1));
+        std::fs::remove_file(&path).unwrap();
+
+        let result = result.unwrap();
+        assert_eq!(result.language, Language::Python);
+        assert!(!result.blocks.is_empty());
+        assert_eq!(result.stats.total_lines, 3);
+    }
+
+    #[test]
+    fn test_highlight_style_constructors() {
+        let fg_style = HighlightStyle::fg(colors::RED);
+        assert_eq!(fg_style.fg_color, Some(colors::RED));
+        assert_eq!(fg_style.bg_color, None);
+        assert_eq!(fg_style.style, TextStyle::NONE);
+
+        let bg_style = HighlightStyle::bg(colors::BLUE);
+        assert_eq!(bg_style.fg_color, None);
+        assert_eq!(bg_style.bg_color, Some(colors::BLUE));
+
+        let styled = HighlightStyle::fg(colors::GREEN).bold().italic();
+        assert!(styled.style.contains(TextStyle::BOLD));
+        assert!(styled.style.contains(TextStyle::ITALIC));
+
+        let default_style = HighlightStyle::default();
+        assert_eq!(default_style.fg_color, None);
+        assert_eq!(default_style.bg_color, None);
+        assert_eq!(default_style.style, TextStyle::NONE);
+    }
+
+    #[test]
+    fn test_highlight_style_to_ansi() {
+        // Empty style produces empty escape sequence
+        assert_eq!(HighlightStyle::default().to_ansi(), "");
+
+        let fg = HighlightStyle::fg(colors::RED).to_ansi();
+        assert_eq!(fg, "\x1b[38;5;1m");
+
+        let bg = HighlightStyle::bg(colors::BLUE).to_ansi();
+        assert_eq!(bg, "\x1b[48;5;4m");
+
+        let bold_italic = HighlightStyle::fg(colors::GREEN).bold().italic().to_ansi();
+        assert_eq!(bold_italic, "\x1b[38;5;2;1;3m");
+
+        let underlined = HighlightStyle {
+            fg_color: None,
+            bg_color: None,
+            style: TextStyle::UNDERLINE,
+        };
+        assert_eq!(underlined.to_ansi(), "\x1b[4m");
+    }
 }

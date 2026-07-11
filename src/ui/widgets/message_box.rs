@@ -4,15 +4,15 @@
 //! with customizable styling and behavior.
 
 use crate::ui::theme::Theme;
-use crate::ui::widgets::{create_block, centered_rect, Widget};
+use crate::ui::widgets::{centered_rect, create_block, Widget};
+use crossterm::event::{Event, KeyCode, KeyEvent};
 use ratatui::{
     buffer::Buffer,
     layout::{Alignment, Constraint, Direction, Layout, Rect},
     style::{Modifier, Style},
     text::Text,
-    widgets::{Clear, Paragraph, Wrap, Widget as RatatuiWidget},
+    widgets::{Clear, Paragraph, Widget as RatatuiWidget, Wrap},
 };
-use crossterm::event::{Event, KeyCode, KeyEvent};
 
 /// Message box widget for dialogs and notifications
 pub struct MessageBoxWidget {
@@ -89,15 +89,16 @@ impl MessageBoxWidget {
     /// Create a new message box
     pub fn new(message: impl Into<String>, box_type: MessageBoxType) -> Self {
         let buttons = match box_type {
-            MessageBoxType::Info | MessageBoxType::Success | MessageBoxType::Warning | MessageBoxType::Error => {
+            MessageBoxType::Info
+            | MessageBoxType::Success
+            | MessageBoxType::Warning
+            | MessageBoxType::Error => {
                 vec![MessageButton::ok()]
             }
             MessageBoxType::Confirm => {
                 vec![MessageButton::yes(), MessageButton::no()]
             }
-            MessageBoxType::Custom => {
-                Vec::new()
-            }
+            MessageBoxType::Custom => Vec::new(),
         };
 
         Self {
@@ -261,12 +262,15 @@ impl MessageBoxWidget {
         }
 
         // Calculate button layout
-        let total_button_width: usize = self.buttons.iter()
+        let total_button_width: usize = self
+            .buttons
+            .iter()
             .map(|b| b.label.len() + 4) // +4 for brackets and spaces
             .sum();
 
         let spacing = if self.buttons.len() > 1 {
-            (area.width as usize).saturating_sub(total_button_width) / (self.buttons.len() - 1).max(1)
+            (area.width as usize).saturating_sub(total_button_width)
+                / (self.buttons.len() - 1).max(1)
         } else {
             0
         };
@@ -287,7 +291,11 @@ impl MessageBoxWidget {
                     theme.components.interactive.hover
                 }
             } else if button.is_default {
-                theme.components.interactive.normal.add_modifier(Modifier::BOLD)
+                theme
+                    .components
+                    .interactive
+                    .normal
+                    .add_modifier(Modifier::BOLD)
             } else {
                 theme.components.interactive.normal
             };
@@ -298,9 +306,7 @@ impl MessageBoxWidget {
                 for (j, ch) in button_text.chars().enumerate() {
                     let x = area.x + x_offset as u16 + j as u16;
                     if x < area.x + area.width {
-                        buf.get_mut(x, area.y)
-                            .set_char(ch)
-                            .set_style(button_style);
+                        buf[(x, area.y)].set_char(ch).set_style(button_style);
                     }
                 }
             }
@@ -378,9 +384,11 @@ impl Widget for MessageBoxWidget {
         let button_width = if self.buttons.is_empty() {
             0
         } else {
-            self.buttons.iter()
+            self.buttons
+                .iter()
                 .map(|b| b.label.len() + 4)
-                .sum::<usize>() as u16 + (self.buttons.len().saturating_sub(1) * 2) as u16
+                .sum::<usize>() as u16
+                + (self.buttons.len().saturating_sub(1) * 2) as u16
         };
 
         let min_width = button_width.max(self.message.len() as u16).max(20);
@@ -421,28 +429,22 @@ impl Widget for MessageBoxWidget {
                         self.visible = false;
                         true
                     }
-                    KeyCode::Char('y') | KeyCode::Char('Y') => {
+                    KeyCode::Char('y') | KeyCode::Char('Y')
                         // Quick yes for confirm dialogs
-                        if self.box_type == MessageBoxType::Confirm {
+                        if self.box_type == MessageBoxType::Confirm => {
                             self.selected_button = self.buttons.iter()
                                 .position(|b| b.result == MessageResult::Yes)
                                 .unwrap_or(0);
                             true
-                        } else {
-                            false
                         }
-                    }
-                    KeyCode::Char('n') | KeyCode::Char('N') => {
+                    KeyCode::Char('n') | KeyCode::Char('N')
                         // Quick no for confirm dialogs
-                        if self.box_type == MessageBoxType::Confirm {
+                        if self.box_type == MessageBoxType::Confirm => {
                             self.selected_button = self.buttons.iter()
                                 .position(|b| b.result == MessageResult::No)
                                 .unwrap_or(0);
                             true
-                        } else {
-                            false
                         }
-                    }
                     _ => false,
                 }
             }
@@ -581,7 +583,27 @@ impl MessageBoxBuilder {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+    use crate::ui::theme::{BorderState, Theme};
+    use crossterm::event::KeyModifiers;
+
+    /// Collect the symbols of a buffer row into a plain string
+    fn buffer_row(buf: &Buffer, y: u16) -> String {
+        let area = buf.area;
+        (area.x..area.x + area.width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
+    }
+
+    /// Check whether the buffer contains the given text on any row
+    fn buffer_contains(buf: &Buffer, needle: &str) -> bool {
+        let area = buf.area;
+        (area.y..area.y + area.height).any(|y| buffer_row(buf, y).contains(needle))
+    }
+
+    /// Build a key event for the given code
+    fn key(code: KeyCode) -> Event {
+        Event::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    }
 
     #[test]
     fn test_message_box_creation() {
@@ -670,5 +692,289 @@ mod tests {
 
         let success = MessageBoxWidget::success("Success");
         assert_eq!(success.get_icon(), "✅");
+
+        let warning = MessageBoxWidget::warning("Warning");
+        assert_eq!(warning.get_icon(), "⚠️");
+
+        let confirm = MessageBoxWidget::confirm("Confirm?");
+        assert_eq!(confirm.get_icon(), "❓");
+
+        let custom = MessageBoxWidget::new("Custom", MessageBoxType::Custom);
+        assert_eq!(custom.get_icon(), "");
+    }
+
+    #[test]
+    fn test_message_styles_and_border_states() {
+        let theme = Theme::default();
+
+        let cases = [
+            (MessageBoxType::Info, BorderState::Normal),
+            (MessageBoxType::Success, BorderState::Success),
+            (MessageBoxType::Warning, BorderState::Normal),
+            (MessageBoxType::Error, BorderState::Error),
+            (MessageBoxType::Confirm, BorderState::Focused),
+            (MessageBoxType::Custom, BorderState::Normal),
+        ];
+
+        for (box_type, expected_border) in cases {
+            let msg_box = MessageBoxWidget::new("msg", box_type);
+            assert_eq!(msg_box.get_border_state(), expected_border);
+            // Style lookup must not panic for any type
+            let _ = msg_box.get_message_style(&theme);
+        }
+    }
+
+    #[test]
+    fn test_selected_result() {
+        let msg_box = MessageBoxWidget::confirm("Sure?");
+        assert_eq!(msg_box.selected_result(), Some(MessageResult::Yes));
+
+        let mut confirm = MessageBoxWidget::confirm("Sure?");
+        confirm.next_button();
+        assert_eq!(confirm.selected_result(), Some(MessageResult::No));
+
+        let empty = MessageBoxWidget::new("None", MessageBoxType::Custom);
+        assert_eq!(empty.selected_result(), None);
+    }
+
+    #[test]
+    fn test_button_navigation_with_no_buttons() {
+        let mut msg_box = MessageBoxWidget::new("None", MessageBoxType::Custom);
+        msg_box.next_button();
+        msg_box.prev_button();
+        assert_eq!(msg_box.selected_button, 0);
+    }
+
+    #[test]
+    fn test_buttons_setter_resets_selection() {
+        let mut msg_box = MessageBoxWidget::confirm("Sure?");
+        msg_box.next_button();
+        assert_eq!(msg_box.selected_button, 1);
+
+        msg_box.buttons(vec![MessageButton::ok()]);
+        assert_eq!(msg_box.selected_button, 0);
+        assert_eq!(msg_box.buttons.len(), 1);
+
+        msg_box.add_button(MessageButton::cancel());
+        assert_eq!(msg_box.buttons.len(), 2);
+        assert_eq!(msg_box.buttons[1].result, MessageResult::Cancel);
+    }
+
+    #[test]
+    fn test_standard_buttons() {
+        let cancel = MessageButton::cancel();
+        assert_eq!(cancel.label, "Cancel");
+        assert_eq!(cancel.result, MessageResult::Cancel);
+        assert!(!cancel.is_default);
+
+        let yes = MessageButton::yes();
+        assert_eq!(yes.result, MessageResult::Yes);
+        assert!(yes.is_default);
+
+        let no = MessageButton::no();
+        assert_eq!(no.result, MessageResult::No);
+        assert!(!no.is_default);
+    }
+
+    #[test]
+    fn test_auto_dismiss_zero_timeout() {
+        let mut msg_box = MessageBoxWidget::info("Test");
+        assert!(!msg_box.should_auto_dismiss());
+
+        // A zero timeout has always elapsed
+        msg_box.auto_dismiss(std::time::Duration::ZERO);
+        assert!(msg_box.should_auto_dismiss());
+    }
+
+    #[test]
+    fn test_handle_event_navigation_keys() {
+        let mut msg_box = MessageBoxWidget::confirm("Sure?");
+
+        assert!(msg_box.handle_event(&key(KeyCode::Right)));
+        assert_eq!(msg_box.selected_button, 1);
+
+        assert!(msg_box.handle_event(&key(KeyCode::Left)));
+        assert_eq!(msg_box.selected_button, 0);
+
+        assert!(msg_box.handle_event(&key(KeyCode::Char('l'))));
+        assert_eq!(msg_box.selected_button, 1);
+
+        assert!(msg_box.handle_event(&key(KeyCode::Char('h'))));
+        assert_eq!(msg_box.selected_button, 0);
+
+        assert!(msg_box.handle_event(&key(KeyCode::Tab)));
+        assert_eq!(msg_box.selected_button, 1);
+
+        assert!(msg_box.handle_event(&key(KeyCode::BackTab)));
+        assert_eq!(msg_box.selected_button, 0);
+    }
+
+    #[test]
+    fn test_handle_event_activation_and_dismiss() {
+        let mut msg_box = MessageBoxWidget::confirm("Sure?");
+
+        assert!(msg_box.handle_event(&key(KeyCode::Enter)));
+        assert!(msg_box.handle_event(&key(KeyCode::Char(' '))));
+
+        assert!(msg_box.handle_event(&key(KeyCode::Esc)));
+        assert!(!msg_box.visible);
+    }
+
+    #[test]
+    fn test_handle_event_quick_confirm_shortcuts() {
+        let mut msg_box = MessageBoxWidget::confirm("Sure?");
+
+        assert!(msg_box.handle_event(&key(KeyCode::Char('n'))));
+        assert_eq!(msg_box.selected_result(), Some(MessageResult::No));
+
+        assert!(msg_box.handle_event(&key(KeyCode::Char('y'))));
+        assert_eq!(msg_box.selected_result(), Some(MessageResult::Yes));
+
+        assert!(msg_box.handle_event(&key(KeyCode::Char('N'))));
+        assert_eq!(msg_box.selected_result(), Some(MessageResult::No));
+
+        assert!(msg_box.handle_event(&key(KeyCode::Char('Y'))));
+        assert_eq!(msg_box.selected_result(), Some(MessageResult::Yes));
+    }
+
+    #[test]
+    fn test_handle_event_ignored_cases() {
+        // Non-confirm dialogs don't consume y/n shortcuts
+        let mut info = MessageBoxWidget::info("Info");
+        assert!(!info.handle_event(&key(KeyCode::Char('y'))));
+        assert!(!info.handle_event(&key(KeyCode::Char('x'))));
+        assert!(!info.handle_event(&key(KeyCode::F(1))));
+
+        // Non-key events are ignored
+        assert!(!info.handle_event(&Event::Resize(80, 24)));
+
+        // Hidden boxes ignore all events
+        info.set_visible(false);
+        assert!(!info.handle_event(&key(KeyCode::Enter)));
+
+        // Boxes without buttons ignore all events
+        let mut custom = MessageBoxWidget::new("None", MessageBoxType::Custom);
+        assert!(!custom.handle_event(&key(KeyCode::Enter)));
+    }
+
+    #[test]
+    fn test_render_modal_info() {
+        let theme = Theme::default();
+        let mut msg_box = MessageBoxWidget::info("Saved successfully");
+        msg_box.title("Notice");
+
+        let area = Rect::new(0, 0, 80, 24);
+        let mut buf = Buffer::empty(area);
+        msg_box.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Notice"));
+        assert!(buffer_contains(&buf, "Saved successfully"));
+        assert!(buffer_contains(&buf, "OK"));
+    }
+
+    #[test]
+    fn test_render_non_modal_confirm() {
+        let theme = Theme::default();
+        let mut msg_box = MessageBoxWidget::confirm("Overwrite file?");
+        msg_box.modal(false);
+
+        let area = Rect::new(0, 0, 40, 8);
+        let mut buf = Buffer::empty(area);
+        msg_box.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Overwrite file?"));
+        // Selected button is bracketed, unselected is padded
+        assert!(buffer_contains(&buf, "[ Yes ]"));
+        assert!(buffer_contains(&buf, "No"));
+    }
+
+    #[test]
+    fn test_render_invisible_is_noop() {
+        let theme = Theme::default();
+        let mut msg_box = MessageBoxWidget::info("Hidden");
+        msg_box.set_visible(false);
+
+        let area = Rect::new(0, 0, 40, 8);
+        let mut buf = Buffer::empty(area);
+        msg_box.render(area, &mut buf, &theme);
+
+        assert!(!buffer_contains(&buf, "Hidden"));
+    }
+
+    #[test]
+    fn test_render_auto_dismisses_expired_box() {
+        let theme = Theme::default();
+        let mut msg_box = MessageBoxWidget::info("Ephemeral");
+        msg_box.auto_dismiss(std::time::Duration::ZERO);
+
+        let area = Rect::new(0, 0, 40, 8);
+        let mut buf = Buffer::empty(area);
+        msg_box.render(area, &mut buf, &theme);
+
+        assert!(!msg_box.visible);
+        assert!(!buffer_contains(&buf, "Ephemeral"));
+    }
+
+    #[test]
+    fn test_render_area_too_small_for_content() {
+        let theme = Theme::default();
+        let mut msg_box = MessageBoxWidget::info("Tiny");
+        msg_box.modal(false);
+
+        // Inner area is shorter than 3 rows, so only the border renders
+        let area = Rect::new(0, 0, 20, 4);
+        let mut buf = Buffer::empty(area);
+        msg_box.render(area, &mut buf, &theme);
+
+        assert!(!buffer_contains(&buf, "Tiny"));
+    }
+
+    #[test]
+    fn test_render_custom_without_buttons() {
+        let theme = Theme::default();
+        let mut msg_box = MessageBoxWidget::new("Plain message", MessageBoxType::Custom);
+        msg_box.modal(false);
+
+        let area = Rect::new(0, 0, 40, 8);
+        let mut buf = Buffer::empty(area);
+        msg_box.render(area, &mut buf, &theme);
+
+        assert!(buffer_contains(&buf, "Plain message"));
+    }
+
+    #[test]
+    fn test_min_size() {
+        let info = MessageBoxWidget::info("Hi");
+        let (width, height) = info.min_size();
+        assert!(width >= 20);
+        assert_eq!(height, 5); // one message line + button padding
+
+        let custom = MessageBoxWidget::new("Line one\nLine two", MessageBoxType::Custom);
+        let (custom_width, custom_height) = custom.min_size();
+        assert!(custom_width >= 18);
+        assert_eq!(custom_height, 4); // two message lines + padding, no buttons
+    }
+
+    #[test]
+    fn test_builder_extras() {
+        let msg_box = MessageBoxBuilder::confirm("Proceed?")
+            .buttons(vec![MessageButton::yes(), MessageButton::cancel()])
+            .auto_dismiss(std::time::Duration::from_secs(3600))
+            .size(5, 5)
+            .build();
+
+        assert_eq!(msg_box.buttons.len(), 2);
+        assert!(msg_box.auto_dismiss_timeout.is_some());
+        // Percentages are clamped to a sane minimum
+        assert_eq!(msg_box.width_percent, 20);
+        assert_eq!(msg_box.height_percent, 20);
+        assert!(!msg_box.should_auto_dismiss());
+
+        let info = MessageBoxBuilder::info("i").build();
+        assert_eq!(info.box_type, MessageBoxType::Info);
+        let success = MessageBoxBuilder::success("s").build();
+        assert_eq!(success.box_type, MessageBoxType::Success);
+        let warning = MessageBoxBuilder::warning("w").build();
+        assert_eq!(warning.box_type, MessageBoxType::Warning);
     }
 }

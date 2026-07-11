@@ -5,7 +5,6 @@ use crate::core::SemanticBlock;
 /// Configuration for dictionary iteration
 #[derive(Debug, Clone)]
 pub struct IteratorConfig {
-
     /// Whether to shuffle blocks randomly
     pub shuffle: bool,
     /// Whether to repeat blocks when iterator is exhausted
@@ -544,9 +543,7 @@ mod tests {
     fn test_block_filtering() {
         let blocks = vec![
             create_test_block("short_block"),
-            create_test_block(
-                "this_is_a_very_long_block_that_should_be_filtered_out",
-            ),
+            create_test_block("this_is_a_very_long_block_that_should_be_filtered_out"),
         ];
 
         let filter = BlockFilter {
@@ -597,12 +594,8 @@ mod tests {
         let iter2 = DictionaryIterator::new(blocks, config2);
 
         // Collect sequences from both iterators
-        let sequence1: Vec<String> = iter1
-            .map(|block| block.text_content())
-            .collect();
-        let sequence2: Vec<String> = iter2
-            .map(|block| block.text_content())
-            .collect();
+        let sequence1: Vec<String> = iter1.map(|block| block.text_content()).collect();
+        let sequence2: Vec<String> = iter2.map(|block| block.text_content()).collect();
 
         // Should produce identical sequences
         assert_eq!(sequence1, sequence2);
@@ -643,12 +636,8 @@ mod tests {
         let iter2 = DictionaryIterator::new(blocks, config2);
 
         // Collect sequences from both iterators
-        let sequence1: Vec<String> = iter1
-            .map(|block| block.text_content())
-            .collect();
-        let sequence2: Vec<String> = iter2
-            .map(|block| block.text_content())
-            .collect();
+        let sequence1: Vec<String> = iter1.map(|block| block.text_content()).collect();
+        let sequence2: Vec<String> = iter2.map(|block| block.text_content()).collect();
 
         // Should produce different sequences (very high probability with 8 elements)
         assert_ne!(sequence1, sequence2);
@@ -676,15 +665,11 @@ mod tests {
         config.filter.min_size = Some(1); // Allow smaller blocks for testing
 
         let iter = DictionaryIterator::new(blocks.clone(), config.clone());
-        let sequence1: Vec<String> = iter
-            .map(|block| block.text_content())
-            .collect();
+        let sequence1: Vec<String> = iter.map(|block| block.text_content()).collect();
 
         // Create another iterator with no seed
         let iter2 = DictionaryIterator::new(blocks, config);
-        let sequence2: Vec<String> = iter2
-            .map(|block| block.text_content())
-            .collect();
+        let sequence2: Vec<String> = iter2.map(|block| block.text_content()).collect();
 
         // Both sequences should have all elements
         assert_eq!(sequence1.len(), 5);
@@ -756,11 +741,222 @@ mod tests {
 
         let iterator = DictionaryIterator::new(blocks, config);
 
-        let sequence: Vec<String> = iterator
-            .map(|block| block.text_content())
-            .collect();
+        let sequence: Vec<String> = iterator.map(|block| block.text_content()).collect();
 
         // Should maintain original order
         assert_eq!(sequence, vec!["block_1", "block_2", "block_3"]);
+    }
+
+    fn create_typed_block(content: &str, block_type: SemanticBlockType) -> SemanticBlock {
+        let token = Token::new(
+            content.to_string(),
+            TokenType::Identifier,
+            1,
+            0,
+            Language::Rust,
+        );
+
+        SemanticBlock::new(vec![token], block_type)
+    }
+
+    fn ordered_config() -> IteratorConfig {
+        let mut config = IteratorConfig {
+            shuffle: false,
+            repeat: false,
+            ..Default::default()
+        };
+        config.filter.min_size = Some(1); // Allow smaller blocks for testing
+        config
+    }
+
+    #[test]
+    fn test_iterator_config_presets() {
+        let beginner = IteratorConfig::beginner();
+        assert_eq!(beginner.filter.max_size, Some(50));
+        assert!(!beginner.filter.include_comments);
+
+        let intermediate = IteratorConfig::intermediate();
+        assert_eq!(intermediate.filter.max_size, None);
+        assert!(intermediate.shuffle);
+
+        let advanced = IteratorConfig::advanced();
+        assert_eq!(advanced.filter.max_size, Some(200));
+        assert!(advanced.filter.include_comments);
+    }
+
+    #[test]
+    fn test_iterator_config_builders() {
+        let filter = BlockFilter::with_size_range(10, 100);
+        let config = IteratorConfig::default()
+            .with_shuffle(false)
+            .with_repeat(true)
+            .with_max_iterations(5)
+            .with_filter(filter)
+            .with_seed(777);
+
+        assert!(!config.shuffle);
+        assert!(config.repeat);
+        assert_eq!(config.max_iterations, Some(5));
+        assert_eq!(config.filter.min_size, Some(10));
+        assert_eq!(config.filter.max_size, Some(100));
+        assert_eq!(config.shuffle_seed, Some(777));
+    }
+
+    #[test]
+    fn test_block_filter_type_exclusions() {
+        let comment = create_typed_block("// a comment", SemanticBlockType::CommentBlock);
+        let import = create_typed_block("use std::io;", SemanticBlockType::ImportGroup);
+        let expression = create_typed_block("let x = 1;", SemanticBlockType::Expression);
+
+        let code_only = BlockFilter::code_only();
+        assert!(!code_only.passes(&comment));
+        assert!(!code_only.passes(&import));
+        assert!(code_only.passes(&expression));
+
+        let default_filter = BlockFilter::default();
+        assert!(default_filter.passes(&comment));
+        assert!(default_filter.passes(&import));
+
+        let exclude_expressions = BlockFilter {
+            exclude_types: vec![SemanticBlockType::Expression],
+            ..Default::default()
+        };
+        assert!(!exclude_expressions.passes(&expression));
+        assert!(exclude_expressions.passes(&comment));
+    }
+
+    #[test]
+    fn test_block_filter_presets() {
+        let beginner = BlockFilter::beginner();
+        assert_eq!(beginner.max_size, Some(50));
+        assert!(!beginner.include_comments);
+        assert!(!beginner.include_imports);
+
+        let advanced = BlockFilter::advanced();
+        assert_eq!(advanced.max_size, Some(200));
+        assert!(advanced.include_comments);
+
+        let too_small = create_typed_block("x=1;", SemanticBlockType::Expression);
+        assert!(!BlockFilter::default().passes(&too_small));
+    }
+
+    #[test]
+    fn test_peek_does_not_advance() {
+        let blocks = vec![create_test_block("block_1"), create_test_block("block_2")];
+        let mut iterator = DictionaryIterator::new(blocks, ordered_config());
+
+        assert_eq!(iterator.peek().unwrap().text_content(), "block_1");
+        assert_eq!(iterator.peek().unwrap().text_content(), "block_1");
+        assert_eq!(iterator.iteration_count(), 0);
+
+        assert_eq!(iterator.next().unwrap().text_content(), "block_1");
+        assert_eq!(iterator.peek().unwrap().text_content(), "block_2");
+
+        iterator.next();
+        assert!(iterator.peek().is_none());
+    }
+
+    #[test]
+    fn test_progress_and_stats_tracking() {
+        let blocks = vec![create_test_block("block_1"), create_test_block("block_2")];
+        let mut iterator = DictionaryIterator::new(blocks, ordered_config());
+
+        assert_eq!(iterator.progress_percentage(), 0.0);
+        assert!(!iterator.completed_full_cycle());
+
+        iterator.next();
+        assert_eq!(iterator.progress_percentage(), 50.0);
+
+        let stats = iterator.stats();
+        assert_eq!(stats.total_blocks, 2);
+        assert_eq!(stats.seen_blocks, 1);
+        assert_eq!(stats.iteration_count, 1);
+        assert_eq!(stats.completed_cycles, 0);
+        assert_eq!(stats.current_position, 1);
+        assert_eq!(stats.coverage_percentage(), 50.0);
+        assert!(!stats.is_complete_coverage());
+
+        iterator.next();
+        assert!(iterator.completed_full_cycle());
+        assert_eq!(iterator.progress_percentage(), 100.0);
+
+        let stats = iterator.stats();
+        assert_eq!(stats.completed_cycles, 1);
+        assert!(stats.is_complete_coverage());
+    }
+
+    #[test]
+    fn test_empty_iterator() {
+        let mut iterator = DictionaryIterator::new(vec![], ordered_config());
+
+        assert_eq!(iterator.total_blocks(), 0);
+        assert_eq!(iterator.progress_percentage(), 100.0);
+        assert!(iterator.next().is_none());
+        assert!(iterator.peek().is_none());
+
+        let stats = iterator.stats();
+        assert_eq!(stats.coverage_percentage(), 100.0);
+        assert!(stats.is_complete_coverage());
+    }
+
+    #[test]
+    fn test_reset_allows_reiteration() {
+        let blocks = vec![create_test_block("block_1"), create_test_block("block_2")];
+        let mut iterator = DictionaryIterator::new(blocks, ordered_config());
+
+        while iterator.next().is_some() {}
+        assert!(iterator.completed_full_cycle());
+        assert!(iterator.next().is_none());
+
+        iterator.reset();
+        assert_eq!(iterator.iteration_count(), 0);
+        assert_eq!(iterator.progress_percentage(), 0.0);
+        assert!(!iterator.completed_full_cycle());
+
+        let sequence: Vec<String> = iterator.by_ref().map(|b| b.text_content()).collect();
+        assert_eq!(sequence, vec!["block_1", "block_2"]);
+    }
+
+    #[test]
+    fn test_skip_to_unseen_without_prioritization() {
+        let blocks = vec![create_test_block("block_1"), create_test_block("block_2")];
+        let mut config = ordered_config();
+        config.prioritize_unseen = false;
+
+        let mut iterator = DictionaryIterator::new(blocks, config);
+
+        // Falls back to plain next()
+        let block = iterator.skip_to_unseen().unwrap();
+        assert_eq!(block.text_content(), "block_1");
+        assert_eq!(iterator.iteration_count(), 1);
+    }
+
+    #[test]
+    fn test_skip_to_unseen_with_repeat() {
+        let blocks = vec![create_test_block("block_1"), create_test_block("block_2")];
+        let mut config = ordered_config();
+        config.repeat = true;
+        config.prioritize_unseen = true;
+
+        let mut iterator = DictionaryIterator::new(blocks, config);
+
+        // All blocks get consumed while scanning; the fallback re-serves from
+        // the original position because repeat mode is enabled
+        let block = iterator.skip_to_unseen();
+        assert!(block.is_some());
+        assert!(iterator.completed_full_cycle());
+    }
+
+    #[test]
+    fn test_skip_to_unseen_exhausted_without_repeat() {
+        let blocks = vec![create_test_block("block_1"), create_test_block("block_2")];
+        let mut config = ordered_config();
+        config.prioritize_unseen = true;
+
+        let mut iterator = DictionaryIterator::new(blocks, config);
+
+        // Without repeat mode, scanning consumes the full cycle and nothing is left
+        assert!(iterator.skip_to_unseen().is_none());
+        assert!(iterator.completed_full_cycle());
     }
 }

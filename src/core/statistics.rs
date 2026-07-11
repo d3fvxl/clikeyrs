@@ -324,4 +324,163 @@ mod tests {
         assert!((tracker.current_accuracy() - 66.66666666666667).abs() < 0.0001);
         assert!(tracker.is_started());
     }
+
+    #[test]
+    fn test_statistics_zero_duration() {
+        let stats = Statistics::new(100, 5, Duration::ZERO, 110);
+
+        assert_eq!(stats.words_per_minute, 0.0);
+        assert_eq!(stats.chars_per_minute, 0.0);
+        assert_eq!(stats.gross_wpm(), 0.0);
+        assert_eq!(stats.net_wpm(), 0.0);
+        assert_eq!(stats.error_rate(), 0.0);
+        assert_eq!(stats.accuracy_percentage, 95.0);
+    }
+
+    #[test]
+    fn test_statistics_zero_characters() {
+        let stats = Statistics::new(0, 0, Duration::from_secs(60), 0);
+
+        assert_eq!(stats.accuracy_percentage, 100.0);
+        assert_eq!(stats.words_per_minute, 0.0);
+        assert_eq!(stats.net_characters, 0);
+    }
+
+    #[test]
+    fn test_statistics_errors_exceed_characters() {
+        let stats = Statistics::new(10, 20, Duration::from_secs(60), 30);
+
+        // net_characters saturates at zero instead of underflowing
+        assert_eq!(stats.net_characters, 0);
+        assert_eq!(stats.accuracy_percentage, 0.0);
+    }
+
+    #[test]
+    fn test_statistics_derived_rates() {
+        let stats = Statistics::new(100, 5, Duration::from_secs(120), 110);
+
+        assert_eq!(stats.chars_per_minute, 50.0);
+        assert_eq!(stats.gross_wpm(), 10.0); // 100 / 5 / 2 minutes
+        assert_eq!(stats.net_wpm(), 9.5); // 95 / 5 / 2 minutes
+        assert_eq!(stats.error_rate(), 2.5); // 5 errors / 2 minutes
+    }
+
+    #[test]
+    fn test_is_good_session() {
+        let stats = Statistics::new(200, 4, Duration::from_secs(60), 210);
+        // 40 WPM, 98% accuracy
+        assert!(stats.is_good_session(30.0, 95.0));
+        assert!(!stats.is_good_session(50.0, 95.0));
+        assert!(!stats.is_good_session(30.0, 99.0));
+    }
+
+    #[test]
+    fn test_training_result_all_tiers() {
+        // Excellent: 98%+ accuracy, 35+ WPM
+        let excellent = Statistics::new(200, 2, Duration::from_secs(60), 202);
+        assert_eq!(
+            TrainingResult::from_statistics(&excellent),
+            TrainingResult::Excellent
+        );
+
+        // Good via first branch: 95%+ accuracy, 25+ WPM
+        let good_accurate = Statistics::new(130, 5, Duration::from_secs(60), 135);
+        assert_eq!(
+            TrainingResult::from_statistics(&good_accurate),
+            TrainingResult::Good
+        );
+
+        // Good via second branch: 90%+ accuracy, 35+ WPM
+        let good_fast = Statistics::new(200, 15, Duration::from_secs(60), 215);
+        assert_eq!(
+            TrainingResult::from_statistics(&good_fast),
+            TrainingResult::Good
+        );
+
+        // Fair: 85%+ accuracy, 20+ WPM
+        let fair = Statistics::new(110, 15, Duration::from_secs(60), 125);
+        assert_eq!(TrainingResult::from_statistics(&fair), TrainingResult::Fair);
+    }
+
+    #[test]
+    fn test_training_result_display_helpers() {
+        let cases = [
+            TrainingResult::Perfect,
+            TrainingResult::Excellent,
+            TrainingResult::Good,
+            TrainingResult::Fair,
+            TrainingResult::Poor,
+        ];
+
+        for result in cases {
+            assert!(result.color_code().starts_with("\x1b["));
+            assert!(!result.emoji().is_empty());
+            assert!(!result.message().is_empty());
+        }
+
+        assert_eq!(TrainingResult::Perfect.color_code(), "\x1b[95m");
+        assert_eq!(TrainingResult::Perfect.emoji(), "🏆");
+        assert_eq!(
+            TrainingResult::Perfect.message(),
+            "Perfect! Flawless typing!"
+        );
+        assert_eq!(
+            TrainingResult::Poor.message(),
+            "Keep practicing! You'll get better!"
+        );
+    }
+
+    #[test]
+    fn test_session_tracker_not_started() {
+        let tracker = SessionTracker::new();
+
+        assert!(!tracker.is_started());
+        assert!(tracker.current_stats().is_none());
+        assert_eq!(tracker.current_wpm(), 0.0);
+        assert_eq!(tracker.current_accuracy(), 100.0);
+        assert!(tracker.finish().is_none());
+    }
+
+    #[test]
+    fn test_session_tracker_default() {
+        let tracker = SessionTracker::default();
+        assert!(!tracker.is_started());
+    }
+
+    #[test]
+    fn test_session_tracker_records_and_finishes() {
+        let mut tracker = SessionTracker::new();
+        tracker.start();
+
+        tracker.record_correct_char();
+        tracker.record_error();
+        tracker.record_correction();
+
+        let current = tracker.current_stats().expect("session is started");
+        assert_eq!(current.total_characters, 2);
+        assert_eq!(current.errors, 1);
+        assert_eq!(current.raw_keystrokes, 3);
+
+        assert!(tracker.current_wpm() >= 0.0);
+
+        let final_stats = tracker.finish().expect("session is started");
+        assert_eq!(final_stats.total_characters, 2);
+        assert_eq!(final_stats.errors, 1);
+        assert_eq!(final_stats.raw_keystrokes, 3);
+        assert_eq!(final_stats.net_characters, 1);
+    }
+
+    #[test]
+    fn test_session_tracker_start_resets_counters() {
+        let mut tracker = SessionTracker::new();
+        tracker.start();
+        tracker.record_correct_char();
+        tracker.record_error();
+
+        tracker.start();
+        assert_eq!(tracker.current_accuracy(), 100.0);
+        let stats = tracker.current_stats().expect("session is started");
+        assert_eq!(stats.total_characters, 0);
+        assert_eq!(stats.raw_keystrokes, 0);
+    }
 }

@@ -353,5 +353,180 @@ mod tests {
         let config = Config::default();
         let (min, max) = config.block_size_limits();
         assert!(min <= max);
+        assert_eq!(min, config.parsing.default_min_block_size);
+        assert_eq!(max, config.parsing.default_max_block_size);
+    }
+
+    #[test]
+    fn test_beginner_config() {
+        let config = Config::beginner();
+        assert!(config.ui.show_realtime_stats);
+        assert_eq!(config.ui.context_lines, 2);
+        assert!(!config.parsing.include_comments);
+        assert!(!config.parsing.include_imports);
+        assert_eq!(config.parsing.default_max_block_size, 50);
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn test_advanced_config() {
+        let config = Config::advanced();
+        assert_eq!(config.ui.context_lines, 5);
+        assert!(config.ui.show_line_numbers);
+        assert!(config.parsing.include_comments);
+        assert!(config.parsing.include_imports);
+        assert_eq!(config.parsing.default_max_block_size, 200);
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn test_validation_zero_max_file_size() {
+        let mut config = Config::default();
+        config.files.max_file_size = 0;
+        assert_eq!(
+            config.validate(),
+            Err(ConfigError::InvalidValue(
+                "max_file_size cannot be zero".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_validation_no_supported_languages() {
+        let mut config = Config::default();
+        config.parsing.supported_languages.clear();
+        assert_eq!(
+            config.validate(),
+            Err(ConfigError::InvalidValue(
+                "at least one language must be supported".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_validation_error_messages() {
+        let mut config = Config::default();
+        config.ui.context_lines = 25;
+        assert_eq!(
+            config.validate(),
+            Err(ConfigError::InvalidValue(
+                "context_lines cannot be greater than 20".to_string()
+            ))
+        );
+
+        config = Config::default();
+        config.parsing.default_min_block_size = 300;
+        assert_eq!(
+            config.validate(),
+            Err(ConfigError::InvalidValue(
+                "min_block_size cannot be greater than max_block_size".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_default_ui_config() {
+        let ui = UiConfig::default();
+        assert!(ui.use_colors);
+        assert!(ui.show_realtime_stats);
+        assert_eq!(ui.context_lines, 3);
+        assert!(!ui.show_line_numbers);
+        assert_eq!(ui.terminal_width, None);
+        assert!(ui.use_bold);
+        assert_eq!(ui.cursor_char, '|');
+    }
+
+    #[test]
+    fn test_default_color_config() {
+        let colors = ColorConfig::default();
+        assert_eq!(colors.correct_char, 2);
+        assert_eq!(colors.error_char, 1);
+        assert_eq!(colors.cursor, 3);
+        assert_eq!(colors.upcoming, 8);
+        assert_eq!(colors.stats, 6);
+        assert_eq!(colors.success, 10);
+        assert_eq!(colors.error, 9);
+        assert_eq!(colors.info, 12);
+    }
+
+    #[test]
+    fn test_default_file_config() {
+        let files = FileConfig::default();
+        assert_eq!(files.default_source_dir, None);
+        assert!(!files.follow_symlinks);
+        assert!(files.included_extensions.contains(&"go".to_string()));
+        assert!(files
+            .excluded_directories
+            .contains(&"__pycache__".to_string()));
+    }
+
+    #[test]
+    fn test_default_session_duration() {
+        let config = Config::default();
+        assert_eq!(
+            config.default_session_duration,
+            Some(Duration::from_secs(600))
+        );
+    }
+
+    #[test]
+    fn test_extension_filtering_case_insensitive() {
+        let config = Config::default();
+        assert!(config.should_include_extension("RS"));
+        assert!(config.should_include_extension("Py"));
+    }
+
+    #[test]
+    fn test_supports_language_all_defaults() {
+        let config = Config::default();
+        assert!(config.supports_language(Language::JavaScript));
+        assert!(config.supports_language(Language::Go));
+
+        let mut restricted = Config::default();
+        restricted.parsing.supported_languages = vec![Language::Rust];
+        assert!(restricted.supports_language(Language::Rust));
+        assert!(!restricted.supports_language(Language::Python));
+    }
+
+    #[test]
+    fn test_config_error_display() {
+        assert_eq!(
+            ConfigError::InvalidValue("bad".to_string()).to_string(),
+            "Invalid configuration value: bad"
+        );
+        assert_eq!(
+            ConfigError::MissingValue("field".to_string()).to_string(),
+            "Missing configuration value: field"
+        );
+        assert_eq!(
+            ConfigError::IoError("no access".to_string()).to_string(),
+            "Configuration IO error: no access"
+        );
+        assert_eq!(
+            ConfigError::ParseError("bad syntax".to_string()).to_string(),
+            "Configuration parse error: bad syntax"
+        );
+    }
+
+    #[test]
+    fn test_config_error_trait_implementation() {
+        let err = ConfigError::MissingValue("theme".to_string());
+        let dyn_err: &dyn std::error::Error = &err;
+        assert!(dyn_err.source().is_none());
+        assert_eq!(dyn_err.to_string(), "Missing configuration value: theme");
+    }
+
+    #[test]
+    fn test_config_result_type() {
+        fn succeeds() -> ConfigResult<u8> {
+            Ok(7)
+        }
+
+        fn fails() -> ConfigResult<u8> {
+            Err(ConfigError::ParseError("oops".to_string()))
+        }
+
+        assert_eq!(succeeds(), Ok(7));
+        assert_eq!(fails(), Err(ConfigError::ParseError("oops".to_string())));
     }
 }

@@ -1,13 +1,23 @@
 //! AST-based Rust parser that extracts raw AST blocks without formatting
 
-use crate::core::{ast_block::{AstBlock, AstBlockType}, Language, SemanticBlock, SemanticBlockType, Token, TokenType};
-use crate::parsers::{ast_parser::{AstParser, AstParseConfig}, traits::{LanguageParser, ParseConfig, ParseResult, ParseStats, SyntaxHighlighter, HighlightStyle}};
+use crate::core::{
+    ast_block::{AstBlock, AstBlockType},
+    Language, SemanticBlock, SemanticBlockType, Token, TokenType,
+};
+use crate::parsers::{
+    ast_parser::{AstParseConfig, AstParser},
+    traits::{
+        HighlightStyle, LanguageParser, ParseConfig, ParseResult, ParseStats, SyntaxHighlighter,
+    },
+};
 use crate::Result;
-use syn::{Item, ItemFn, ItemStruct, ItemEnum, ItemImpl, ImplItem, ItemUse, Expr, Stmt, ExprForLoop, ExprWhile, ExprLoop, ExprIf, ExprMatch, Arm};
-use syn::visit::Visit;
-use syn::spanned::Spanned;
 use quote::quote;
-
+use syn::spanned::Spanned;
+use syn::visit::Visit;
+use syn::{
+    Arm, Expr, ExprForLoop, ExprIf, ExprLoop, ExprMatch, ExprWhile, ImplItem, Item, ItemEnum,
+    ItemFn, ItemImpl, ItemStruct, ItemUse, Stmt,
+};
 
 /// AST-based Rust parser that extracts raw AST blocks without formatting
 pub struct AstRustParser {
@@ -27,7 +37,11 @@ impl AstRustParser {
     }
 
     /// Extract raw AST blocks from source code
-    fn extract_ast_blocks_raw(&self, source: &str, config: &AstParseConfig) -> Result<Vec<AstBlock>> {
+    fn extract_ast_blocks_raw(
+        &self,
+        source: &str,
+        config: &AstParseConfig,
+    ) -> Result<Vec<AstBlock>> {
         // Parse the source into AST
         let syntax_tree = syn::parse_file(source)?;
 
@@ -113,8 +127,6 @@ impl RawAstExtractor {
         }
     }
 
-
-
     /// Extract source text for a specific AST item using its span
     fn extract_item_source(&self, item: &Item) -> String {
         // Use quote to convert the AST back to source text
@@ -152,7 +164,9 @@ impl RawAstExtractor {
         let first_line = item_lines[0].trim();
 
         for (line_idx, source_line) in self.source_lines.iter().enumerate() {
-            if source_line.trim().starts_with(first_line) || first_line.starts_with(source_line.trim()) {
+            if source_line.trim().starts_with(first_line)
+                || first_line.starts_with(source_line.trim())
+            {
                 let start_line = line_idx + 1;
                 let end_line = start_line + item_lines.len() - 1;
                 return (start_line, end_line.min(self.source_lines.len()));
@@ -172,8 +186,6 @@ impl RawAstExtractor {
             _ => (1, 5),
         }
     }
-
-
 
     /// Create an AST block directly from an AST item
     fn create_ast_block_from_item(
@@ -203,8 +215,6 @@ impl RawAstExtractor {
             ),
         }
     }
-
-
 }
 
 impl<'ast> Visit<'ast> for RawAstExtractor {
@@ -219,7 +229,7 @@ impl<'ast> Visit<'ast> for RawAstExtractor {
 
         // Also extract function signature separately for signature practice
         let item_sig = &item.sig;
-        let sig_text = format!("{} {{}}", quote!(#item_sig).to_string());
+        let sig_text = format!("{} {{}}", quote!(#item_sig));
         let (start_line, _) = self.get_item_line_range(&Item::Fn(item.clone()));
         let sig_block = AstBlock::with_description(
             AstBlockType::FunctionSignature,
@@ -277,7 +287,8 @@ impl<'ast> Visit<'ast> for RawAstExtractor {
             for impl_item in &item.items {
                 if let ImplItem::Fn(method) = impl_item {
                     let method_text = quote!(#method).to_string();
-                    let (start_line, end_line) = self.get_item_line_range(&Item::Impl(item.clone()));
+                    let (start_line, end_line) =
+                        self.get_item_line_range(&Item::Impl(item.clone()));
 
                     let method_block = AstBlock::with_description(
                         AstBlockType::MethodDefinition,
@@ -398,10 +409,7 @@ impl RawAstExtractor {
 
     /// Extract a for loop as a compilable block
     fn extract_for_loop(&mut self, for_loop: &ExprForLoop) {
-        let loop_text = format!(
-            "fn practice_for_loop() {{\n    {}\n}}",
-            quote!(#for_loop).to_string()
-        );
+        let loop_text = format!("fn practice_for_loop() {{\n    {}\n}}", quote!(#for_loop));
 
         if let Some(max_size) = self.config.max_block_size {
             if loop_text.len() > max_size {
@@ -418,7 +426,7 @@ impl RawAstExtractor {
             loop_text,
             start_line,
             end_line,
-            format!("For loop over {}", quote!(#for_loop.pat).to_string()),
+            format!("For loop over {}", quote!(#for_loop.pat)),
         );
         self.blocks.push(block);
     }
@@ -427,7 +435,7 @@ impl RawAstExtractor {
     fn extract_while_loop(&mut self, while_loop: &ExprWhile) {
         let loop_text = format!(
             "fn practice_while_loop() {{\n    {}\n}}",
-            quote!(#while_loop).to_string()
+            quote!(#while_loop)
         );
 
         if let Some(max_size) = self.config.max_block_size {
@@ -445,7 +453,7 @@ impl RawAstExtractor {
             loop_text,
             start_line,
             end_line,
-            format!("While loop with condition: {}", quote!(#while_loop.cond).to_string()),
+            format!("While loop with condition: {}", quote!(#while_loop.cond)),
         );
         self.blocks.push(block);
     }
@@ -454,7 +462,7 @@ impl RawAstExtractor {
     fn extract_infinite_loop(&mut self, loop_expr: &ExprLoop) {
         let loop_text = format!(
             "fn practice_infinite_loop() {{\n    {}\n}}",
-            quote!(#loop_expr).to_string()
+            quote!(#loop_expr)
         );
 
         if let Some(max_size) = self.config.max_block_size {
@@ -481,7 +489,7 @@ impl RawAstExtractor {
     fn extract_if_statement(&mut self, if_expr: &ExprIf) {
         let if_text = format!(
             "fn practice_if_statement() {{\n    {}\n}}",
-            quote!(#if_expr).to_string()
+            quote!(#if_expr)
         );
 
         if let Some(max_size) = self.config.max_block_size {
@@ -496,11 +504,11 @@ impl RawAstExtractor {
         let (block_type, description) = match &*if_expr.cond {
             Expr::Let(_) => (
                 AstBlockType::IfLetStatement,
-                format!("If-let statement: {}", quote!(#if_expr.cond).to_string()),
+                format!("If-let statement: {}", quote!(#if_expr.cond)),
             ),
             _ => (
                 AstBlockType::IfStatement,
-                format!("If statement with condition: {}", quote!(#if_expr.cond).to_string()),
+                format!("If statement with condition: {}", quote!(#if_expr.cond)),
             ),
         };
 
@@ -519,7 +527,7 @@ impl RawAstExtractor {
     fn extract_match_expression(&mut self, match_expr: &ExprMatch) {
         let match_text = format!(
             "fn practice_match_expression() -> i32 {{\n    {}\n}}",
-            quote!(#match_expr).to_string()
+            quote!(#match_expr)
         );
 
         if let Some(max_size) = self.config.max_block_size {
@@ -537,7 +545,7 @@ impl RawAstExtractor {
             match_text,
             start_line,
             end_line,
-            format!("Match expression on: {}", quote!(#match_expr.expr).to_string()),
+            format!("Match expression on: {}", quote!(#match_expr.expr)),
         );
         self.blocks.push(block);
 
@@ -552,8 +560,8 @@ impl RawAstExtractor {
     fn extract_match_arm(&mut self, arm: &Arm, match_expr: &ExprMatch) {
         let arm_text = format!(
             "fn practice_match_arm() -> i32 {{\n    match {} {{\n        {},\n        _ => 0,\n    }}\n}}",
-            quote!(#match_expr.expr).to_string(),
-            quote!(#arm).to_string()
+            quote!(#match_expr.expr),
+            quote!(#arm)
         );
 
         if let Some(max_size) = self.config.max_block_size {
@@ -568,7 +576,7 @@ impl RawAstExtractor {
             arm_text,
             1, // Placeholder line number
             1, // Placeholder line number
-            format!("Match arm: {}", quote!(#arm.pat).to_string()),
+            format!("Match arm: {}", quote!(#arm.pat)),
         );
         self.blocks.push(block);
     }
@@ -654,7 +662,11 @@ impl LanguageParser for AstRustParser {
         Ok(vec![token])
     }
 
-    fn group_into_blocks(&self, tokens: Vec<Token>, _config: &ParseConfig) -> Result<Vec<SemanticBlock>> {
+    fn group_into_blocks(
+        &self,
+        tokens: Vec<Token>,
+        _config: &ParseConfig,
+    ) -> Result<Vec<SemanticBlock>> {
         if tokens.is_empty() {
             return Ok(Vec::new());
         }
@@ -699,9 +711,11 @@ mod tests {
         // Should extract complete function and signature separately when separate_signatures is true
         assert_eq!(result.len(), 2);
 
-        let has_complete = result.iter()
+        let has_complete = result
+            .iter()
             .any(|b| matches!(b.block_type, AstBlockType::CompleteFunction));
-        let has_signature = result.iter()
+        let has_signature = result
+            .iter()
             .any(|b| matches!(b.block_type, AstBlockType::FunctionSignature));
 
         assert!(has_complete, "Should extract complete function");
@@ -718,7 +732,8 @@ mod tests {
 
         let result = AstParser::parse_source(&parser, source).unwrap();
 
-        let has_struct = result.iter()
+        let has_struct = result
+            .iter()
             .any(|b| matches!(b.block_type, AstBlockType::StructDefinition));
 
         assert!(has_struct, "Should extract struct definition");
@@ -736,7 +751,8 @@ mod tests {
 
         let result = AstParser::parse_source(&parser, source).unwrap();
 
-        let has_enum = result.iter()
+        let has_enum = result
+            .iter()
             .any(|b| matches!(b.block_type, AstBlockType::EnumDefinition));
 
         assert!(has_enum, "Should extract enum definition");
@@ -757,7 +773,8 @@ mod tests {
 
         let result = AstParser::parse_source(&parser, source).unwrap();
 
-        let method_count = result.iter()
+        let method_count = result
+            .iter()
             .filter(|b| matches!(b.block_type, AstBlockType::MethodDefinition))
             .count();
 
@@ -780,14 +797,12 @@ fn main() {
         let result = AstParser::parse_source(&parser, source).unwrap();
 
         // Should extract multiple different types
-        let block_types: Vec<_> = result.iter()
-            .map(|b| b.block_type)
-            .collect();
+        let block_types: Vec<_> = result.iter().map(|b| b.block_type).collect();
 
         let has_struct = block_types.contains(&AstBlockType::StructDefinition);
         let has_method = block_types.contains(&AstBlockType::MethodDefinition);
-        let has_function = block_types.contains(&AstBlockType::FunctionSignature) ||
-                          block_types.contains(&AstBlockType::FunctionBody);
+        let has_function = block_types.contains(&AstBlockType::FunctionSignature)
+            || block_types.contains(&AstBlockType::FunctionBody);
 
         assert!(has_struct, "Should have struct");
         assert!(has_method, "Should have method");
@@ -804,10 +819,14 @@ fn main() {
         let result = AstParser::parse_source(&parser, source).unwrap();
 
         for block in &result {
-            assert!(!block.source_text.trim().is_empty(),
-                   "All blocks should have non-empty content");
-            assert!(block.source_text.len() > 1,
-                   "Blocks should contain substantial text");
+            assert!(
+                !block.source_text.trim().is_empty(),
+                "All blocks should have non-empty content"
+            );
+            assert!(
+                block.source_text.len() > 1,
+                "Blocks should contain substantial text"
+            );
         }
     }
 
@@ -833,13 +852,18 @@ fn short() {
 
         // All blocks should be under the max size
         for block in &ast_blocks {
-            assert!(block.source_text.len() <= 50,
-                   "Block size {} should be under max_block_size",
-                   block.source_text.len());
+            assert!(
+                block.source_text.len() <= 50,
+                "Block size {} should be under max_block_size",
+                block.source_text.len()
+            );
         }
 
         // Should still have some blocks (the short ones)
-        assert!(!ast_blocks.is_empty(), "Should have some blocks that pass the filter");
+        assert!(
+            !ast_blocks.is_empty(),
+            "Should have some blocks that pass the filter"
+        );
     }
 
     #[test]
@@ -856,11 +880,15 @@ fn short() {
 
         // Test with max_block_size enabled (small limit)
         let config_limited = AstParseConfig::new().with_max_block_size(Some(50));
-        let blocks_limited = parser.extract_ast_blocks_raw(source, &config_limited).unwrap();
+        let blocks_limited = parser
+            .extract_ast_blocks_raw(source, &config_limited)
+            .unwrap();
 
         // Should have more or equal blocks when unlimited (no filtering)
-        assert!(blocks_unlimited.len() >= blocks_limited.len(),
-               "Unlimited should have more or equal blocks than limited");
+        assert!(
+            blocks_unlimited.len() >= blocks_limited.len(),
+            "Unlimited should have more or equal blocks than limited"
+        );
     }
 
     #[test]
@@ -894,8 +922,10 @@ fn test_function_with_very_long_implementation() -> Result<String, Error> {
             assert!(block.description.is_some());
 
             // Should be within size limit
-            assert!(block.source_text.len() <= 50,
-                   "Block should be within size limit");
+            assert!(
+                block.source_text.len() <= 50,
+                "Block should be within size limit"
+            );
         }
     }
 
@@ -916,11 +946,15 @@ fn x() {
 
         // Each remaining block should be within size limit
         for block in &blocks {
-            assert!(block.source_text.len() <= 20,
-                   "Block size {} should be under limit",
-                   block.source_text.len());
-            assert!(!block.source_text.trim().is_empty(),
-                   "Filtered blocks should not be empty");
+            assert!(
+                block.source_text.len() <= 20,
+                "Block size {} should be under limit",
+                block.source_text.len()
+            );
+            assert!(
+                !block.source_text.trim().is_empty(),
+                "Filtered blocks should not be empty"
+            );
         }
 
         // May have very few or no blocks with such a small limit
@@ -947,15 +981,21 @@ fn very_long_function_that_exceeds_limits() -> String {
 
         // Test with no limit
         let config_unlimited = AstParseConfig::new().with_max_block_size(None);
-        let blocks_unlimited = parser.extract_ast_blocks_raw(source, &config_unlimited).unwrap();
+        let blocks_unlimited = parser
+            .extract_ast_blocks_raw(source, &config_unlimited)
+            .unwrap();
 
         // Test with moderate limit
         let config_moderate = AstParseConfig::new().with_max_block_size(Some(100));
-        let blocks_moderate = parser.extract_ast_blocks_raw(source, &config_moderate).unwrap();
+        let blocks_moderate = parser
+            .extract_ast_blocks_raw(source, &config_moderate)
+            .unwrap();
 
         // Test with strict limit
         let config_strict = AstParseConfig::new().with_max_block_size(Some(30));
-        let blocks_strict = parser.extract_ast_blocks_raw(source, &config_strict).unwrap();
+        let blocks_strict = parser
+            .extract_ast_blocks_raw(source, &config_strict)
+            .unwrap();
 
         // Should have progressively fewer blocks as limit gets stricter
         assert!(blocks_unlimited.len() >= blocks_moderate.len());
@@ -963,15 +1003,19 @@ fn very_long_function_that_exceeds_limits() -> String {
 
         // All remaining blocks should respect size limits
         for block in &blocks_moderate {
-            assert!(block.source_text.len() <= 100,
-                   "Moderate limit: block size {} exceeds 100",
-                   block.source_text.len());
+            assert!(
+                block.source_text.len() <= 100,
+                "Moderate limit: block size {} exceeds 100",
+                block.source_text.len()
+            );
         }
 
         for block in &blocks_strict {
-            assert!(block.source_text.len() <= 30,
-                   "Strict limit: block size {} exceeds 30",
-                   block.source_text.len());
+            assert!(
+                block.source_text.len() <= 30,
+                "Strict limit: block size {} exceeds 30",
+                block.source_text.len()
+            );
         }
     }
 
@@ -993,13 +1037,18 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
 
         // Should apply default max_block_size filtering (500 characters)
         for block in &blocks {
-            assert!(block.source_text.len() <= 500,
-                   "Block size {} should be under default max_block_size (500)",
-                   block.source_text.len());
+            assert!(
+                block.source_text.len() <= 500,
+                "Block size {} should be under default max_block_size (500)",
+                block.source_text.len()
+            );
         }
 
         // Should still have some blocks
-        assert!(!blocks.is_empty(), "Should have some blocks with default config");
+        assert!(
+            !blocks.is_empty(),
+            "Should have some blocks with default config"
+        );
     }
 
     #[test]
@@ -1012,12 +1061,13 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
         let result = AstParser::parse_source(&parser, source).unwrap();
 
         for block in &result {
-            assert!(block.description.is_some(),
-                   "All blocks should have descriptions");
+            assert!(
+                block.description.is_some(),
+                "All blocks should have descriptions"
+            );
 
             if let Some(desc) = &block.description {
-                assert!(!desc.trim().is_empty(),
-                       "Descriptions should not be empty");
+                assert!(!desc.trim().is_empty(), "Descriptions should not be empty");
             }
         }
     }
@@ -1031,7 +1081,8 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
 
         let result = AstParser::parse_source(&parser, source).unwrap();
 
-        let signature = result.iter()
+        let signature = result
+            .iter()
             .find(|b| matches!(b.block_type, AstBlockType::FunctionSignature))
             .expect("Should have function signature");
 
@@ -1050,7 +1101,8 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
 
         let result = AstParser::parse_source(&parser, source).unwrap();
 
-        let complete = result.iter()
+        let complete = result
+            .iter()
             .find(|b| matches!(b.block_type, AstBlockType::CompleteFunction))
             .expect("Should have complete function");
 
@@ -1074,7 +1126,10 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
         let empty_source = "";
 
         let result = AstParser::parse_source(&parser, empty_source).unwrap();
-        assert!(result.is_empty(), "Empty source should produce empty result");
+        assert!(
+            result.is_empty(),
+            "Empty source should produce empty result"
+        );
     }
 
     #[test]
@@ -1107,24 +1162,41 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
         let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
 
         // Should extract function + control blocks
-        let control_blocks: Vec<_> = blocks.iter()
-            .filter(|block| matches!(block.block_type,
-                AstBlockType::ForLoop |
-                AstBlockType::WhileLoop |
-                AstBlockType::InfiniteLoop |
-                AstBlockType::IfStatement |
-                AstBlockType::MatchExpression
-            ))
+        let control_blocks: Vec<_> = blocks
+            .iter()
+            .filter(|block| {
+                matches!(
+                    block.block_type,
+                    AstBlockType::ForLoop
+                        | AstBlockType::WhileLoop
+                        | AstBlockType::InfiniteLoop
+                        | AstBlockType::IfStatement
+                        | AstBlockType::MatchExpression
+                )
+            })
             .collect();
 
-        assert!(!control_blocks.is_empty(), "Should extract control flow blocks");
+        assert!(
+            !control_blocks.is_empty(),
+            "Should extract control flow blocks"
+        );
 
         // Should have at least one of each type
-        let has_for = blocks.iter().any(|b| matches!(b.block_type, AstBlockType::ForLoop));
-        let has_while = blocks.iter().any(|b| matches!(b.block_type, AstBlockType::WhileLoop));
-        let has_loop = blocks.iter().any(|b| matches!(b.block_type, AstBlockType::InfiniteLoop));
-        let has_if = blocks.iter().any(|b| matches!(b.block_type, AstBlockType::IfStatement));
-        let has_match = blocks.iter().any(|b| matches!(b.block_type, AstBlockType::MatchExpression));
+        let has_for = blocks
+            .iter()
+            .any(|b| matches!(b.block_type, AstBlockType::ForLoop));
+        let has_while = blocks
+            .iter()
+            .any(|b| matches!(b.block_type, AstBlockType::WhileLoop));
+        let has_loop = blocks
+            .iter()
+            .any(|b| matches!(b.block_type, AstBlockType::InfiniteLoop));
+        let has_if = blocks
+            .iter()
+            .any(|b| matches!(b.block_type, AstBlockType::IfStatement));
+        let has_match = blocks
+            .iter()
+            .any(|b| matches!(b.block_type, AstBlockType::MatchExpression));
 
         assert!(has_for, "Should extract for loop");
         assert!(has_while, "Should extract while loop");
@@ -1150,27 +1222,40 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
         let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
 
         // Should NOT extract control blocks when disabled
-        let control_blocks: Vec<_> = blocks.iter()
-            .filter(|block| matches!(block.block_type,
-                AstBlockType::ForLoop |
-                AstBlockType::WhileLoop |
-                AstBlockType::InfiniteLoop |
-                AstBlockType::IfStatement |
-                AstBlockType::MatchExpression
-            ))
+        let control_blocks: Vec<_> = blocks
+            .iter()
+            .filter(|block| {
+                matches!(
+                    block.block_type,
+                    AstBlockType::ForLoop
+                        | AstBlockType::WhileLoop
+                        | AstBlockType::InfiniteLoop
+                        | AstBlockType::IfStatement
+                        | AstBlockType::MatchExpression
+                )
+            })
             .collect();
 
-        assert!(control_blocks.is_empty(), "Should not extract control blocks when disabled");
+        assert!(
+            control_blocks.is_empty(),
+            "Should not extract control blocks when disabled"
+        );
 
         // Should still extract function blocks
-        let function_blocks: Vec<_> = blocks.iter()
-            .filter(|block| matches!(block.block_type,
-                AstBlockType::CompleteFunction |
-                AstBlockType::FunctionSignature
-            ))
+        let function_blocks: Vec<_> = blocks
+            .iter()
+            .filter(|block| {
+                matches!(
+                    block.block_type,
+                    AstBlockType::CompleteFunction | AstBlockType::FunctionSignature
+                )
+            })
             .collect();
 
-        assert!(!function_blocks.is_empty(), "Should still extract function blocks");
+        assert!(
+            !function_blocks.is_empty(),
+            "Should still extract function blocks"
+        );
     }
 
     #[test]
@@ -1193,7 +1278,8 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
             .with_max_block_size(Some(100));
         let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
 
-        let for_loops: Vec<_> = blocks.iter()
+        let for_loops: Vec<_> = blocks
+            .iter()
             .filter(|block| matches!(block.block_type, AstBlockType::ForLoop))
             .collect();
 
@@ -1202,16 +1288,19 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
 
         // All control blocks should respect size limit
         for block in &blocks {
-            if matches!(block.block_type,
-                AstBlockType::ForLoop |
-                AstBlockType::WhileLoop |
-                AstBlockType::InfiniteLoop |
-                AstBlockType::IfStatement |
-                AstBlockType::MatchExpression
+            if matches!(
+                block.block_type,
+                AstBlockType::ForLoop
+                    | AstBlockType::WhileLoop
+                    | AstBlockType::InfiniteLoop
+                    | AstBlockType::IfStatement
+                    | AstBlockType::MatchExpression
             ) {
-                assert!(block.source_text.len() <= 100,
-                       "Control block size {} exceeds limit 100",
-                       block.source_text.len());
+                assert!(
+                    block.source_text.len() <= 100,
+                    "Control block size {} exceeds limit 100",
+                    block.source_text.len()
+                );
             }
         }
     }
@@ -1232,11 +1321,13 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
         let config = AstParseConfig::new().with_control_blocks(true);
         let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
 
-        let if_let_blocks: Vec<_> = blocks.iter()
+        let if_let_blocks: Vec<_> = blocks
+            .iter()
             .filter(|block| matches!(block.block_type, AstBlockType::IfLetStatement))
             .collect();
 
-        let if_blocks: Vec<_> = blocks.iter()
+        let if_blocks: Vec<_> = blocks
+            .iter()
             .filter(|block| matches!(block.block_type, AstBlockType::IfStatement))
             .collect();
 
@@ -1261,28 +1352,39 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
             .with_separate_match_arms(true);
         let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
 
-        let match_blocks: Vec<_> = blocks.iter()
+        let match_blocks: Vec<_> = blocks
+            .iter()
             .filter(|block| matches!(block.block_type, AstBlockType::MatchExpression))
             .collect();
 
-        let match_arm_blocks: Vec<_> = blocks.iter()
+        let match_arm_blocks: Vec<_> = blocks
+            .iter()
             .filter(|block| matches!(block.block_type, AstBlockType::MatchArm))
             .collect();
 
         assert!(!match_blocks.is_empty(), "Should extract match expression");
-        assert!(!match_arm_blocks.is_empty(), "Should extract individual match arms when enabled");
+        assert!(
+            !match_arm_blocks.is_empty(),
+            "Should extract individual match arms when enabled"
+        );
 
         // Test with separate match arms disabled
         let config_no_arms = AstParseConfig::new()
             .with_control_blocks(true)
             .with_separate_match_arms(false);
-        let blocks_no_arms = parser.extract_ast_blocks_raw(source, &config_no_arms).unwrap();
+        let blocks_no_arms = parser
+            .extract_ast_blocks_raw(source, &config_no_arms)
+            .unwrap();
 
-        let match_arm_blocks_disabled: Vec<_> = blocks_no_arms.iter()
+        let match_arm_blocks_disabled: Vec<_> = blocks_no_arms
+            .iter()
             .filter(|block| matches!(block.block_type, AstBlockType::MatchArm))
             .collect();
 
-        assert!(match_arm_blocks_disabled.is_empty(), "Should not extract match arms when disabled");
+        assert!(
+            match_arm_blocks_disabled.is_empty(),
+            "Should not extract match arms when disabled"
+        );
     }
 
     #[test]
@@ -1306,19 +1408,24 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
         let config = AstParseConfig::new().with_control_blocks(true);
         let blocks = parser.extract_ast_blocks_raw(source, &config).unwrap();
 
-        let control_blocks: Vec<_> = blocks.iter()
-            .filter(|block| matches!(block.block_type,
-                AstBlockType::ForLoop |
-                AstBlockType::WhileLoop |
-                AstBlockType::MatchExpression
-            ))
+        let control_blocks: Vec<_> = blocks
+            .iter()
+            .filter(|block| {
+                matches!(
+                    block.block_type,
+                    AstBlockType::ForLoop | AstBlockType::WhileLoop | AstBlockType::MatchExpression
+                )
+            })
             .collect();
 
         assert!(!control_blocks.is_empty(), "Should have control blocks");
 
         for block in control_blocks {
-            assert!(block.description.is_some(),
-                   "Control block should have description: {:?}", block.block_type);
+            assert!(
+                block.description.is_some(),
+                "Control block should have description: {:?}",
+                block.block_type
+            );
 
             let description = block.description.as_ref().unwrap();
             assert!(!description.is_empty(), "Description should not be empty");
@@ -1326,16 +1433,25 @@ fn very_long_function_that_should_be_filtered_with_default_config() -> String {
             // Check that descriptions contain relevant information
             match block.block_type {
                 AstBlockType::ForLoop => {
-                    assert!(description.contains("For loop"),
-                           "For loop description should mention 'For loop': {}", description);
+                    assert!(
+                        description.contains("For loop"),
+                        "For loop description should mention 'For loop': {}",
+                        description
+                    );
                 }
                 AstBlockType::WhileLoop => {
-                    assert!(description.contains("While loop"),
-                           "While loop description should mention 'While loop': {}", description);
+                    assert!(
+                        description.contains("While loop"),
+                        "While loop description should mention 'While loop': {}",
+                        description
+                    );
                 }
                 AstBlockType::MatchExpression => {
-                    assert!(description.contains("Match expression"),
-                           "Match description should mention 'Match expression': {}", description);
+                    assert!(
+                        description.contains("Match expression"),
+                        "Match description should mention 'Match expression': {}",
+                        description
+                    );
                 }
                 _ => {}
             }
